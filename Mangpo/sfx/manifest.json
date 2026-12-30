@@ -1,0 +1,261 @@
+{
+  "walk_0L.wav": {
+    "generation_id": "I5LWwObKbOyKh5E6rYRX",
+    "source_ms": [
+      124,
+      466
+    ]
+  },
+  "walk_0R.wav": {
+    "generation_id": "I5LWwObKbOyKh5E6rYRX",
+    "source_ms": [
+      124,
+      466
+    ]
+  },
+  "walk_1L.wav": {
+    "generation_id": "I5LWwObKbOyKh5E6rYRX",
+    "source_ms": [
+      595,
+      947
+    ]
+  },
+  "walk_1R.wav": {
+    "generation_id": "I5LWwObKbOyKh5E6rYRX",
+    "source_ms": [
+      595,
+      947
+    ]
+  },
+  "walk_2L.wav": {
+    "generation_id": "I5LWwObKbOyKh5E6rYRX",
+    "source_ms": [
+      1023,
+      1377
+    ]
+  },
+  "walk_2R.wav": {
+    "generation_id": "I5LWwObKbOyKh5E6rYRX",
+    "source_ms": [
+      1023,
+      1377
+    ]
+  },
+  "walk_3L.wav": {
+    "generation_id": "I5LWwObKbOyKh5E6rYRX",
+    "source_ms": [
+      1475,
+      1842
+    ]
+  },
+  "walk_3R.wav": {
+    "generation_id": "I5LWwObKbOyKh5E6rYRX",
+    "source_ms": [
+      1475,
+      1842
+    ]
+  },
+  "sprint_0L.wav": {
+    "generation_id": "xaKcDnjgyCes6k6jPJtL",
+    "source_ms": [
+      0,
+      290
+    ]
+  },
+  "sprint_0R.wav": {
+    "generation_id": "xaKcDnjgyCes6k6jPJtL",
+    "source_ms": [
+      0,
+      290
+    ]
+  },
+  "sprint_1L.wav": {
+    "generation_id": "xaKcDnjgyCes6k6jPJtL",
+    "source_ms": [
+      328,
+      633
+    ]
+  },
+  "sprint_1R.wav": {
+    "generation_id": "xaKcDnjgyCes6k6jPJtL",
+    "source_ms": [
+      328,
+      633
+    ]
+  },
+  "sprint_2L.wav": {
+    "generation_id": "xaKcDnjgyCes6k6jPJtL",
+    "source_ms": [
+      689,
+      998
+    ]
+  },
+  "sprint_2R.wav": {
+    "generation_id": "xaKcDnjgyCes6k6jPJtL",
+    "source_ms": [
+      689,
+      998
+    ]
+  },
+  "land_0C.wav": {
+    "generation_id": "zQXhd0K4dlFyjS5q2O4G",
+    "source_ms": [
+      809,
+      1340
+    ]
+  },
+  "push_0C.wav": {
+    "generation_id": "aMUBuRSSWgyL8QvfJ1Nc",
+    "source_ms": [
+      510,
+      893
+    ]
+  },
+  "push_1C.wav": {
+    "generation_id": "GmFi5ccjPGIsbgvzHjTw",
+    "source_ms": [
+      641,
+      1000
+    ]
+  },
+  "metal_0L.wav": {
+    "generation_id": "tTRbFlBvZkEDjT4DhwE9",
+    "source_ms": [
+      0,
+      412
+    ]
+  },
+  "metal_0R.wav": {
+    "generation_id": "tTRbFlBvZkEDjT4DhwE9",
+    "source_ms": [
+      0,
+      412
+    ]
+  },
+  "metal_1L.wav": {
+    "generation_id": "tTRbFlBvZkEDjT4DhwE9",
+    "source_ms": [
+      949,
+      1381
+    ]
+  },
+  "metal_1R.wav": {
+    "generation_id": "tTRbFlBvZkEDjT4DhwE9",
+    "source_ms": [
+      949,
+      1381
+    ]
+  },
+  "metal_2L.wav": {
+    "generation_id": "x1FPkboaEzJ8DKY0AN4L",
+    "source_ms": [
+      12,
+      478
+    ]
+  },
+  "metal_2R.wav": {
+    "generation_id": "x1FPkboaEzJ8DKY0AN4L",
+    "source_ms": [
+      12,
+      478
+    ]
+  },
+  "metal_3L.wav": {
+    "generation_id": "x1FPkboaEzJ8DKY0AN4L",
+    "source_ms": [
+      1039,
+      1455
+    ]
+  },
+  "metal_3R.wav": {
+    "generation_id": "x1FPkboaEzJ8DKY0AN4L",
+    "source_ms": [
+      1039,
+      1455
+    ]
+  },
+  "outside_0L.wav": {
+    "generation_id": "wB0W6z1iH2ydwomoyCkB",
+    "source_ms": [
+      57,
+      320
+    ]
+  },
+  "outside_0R.wav": {
+    "generation_id": "wB0W6z1iH2ydwomoyCkB",
+    "source_ms": [
+      57,
+      320
+    ]
+  },
+  "outside_1L.wav": {
+    "generation_id": "wB0W6z1iH2ydwomoyCkB",
+    "source_ms": [
+      405,
+      707
+    ]
+  },
+  "outside_1R.wav": {
+    "generation_id": "wB0W6z1iH2ydwomoyCkB",
+    "source_ms": [
+      405,
+      707
+    ]
+  },
+  "outside_2L.wav": {
+    "generation_id": "wB0W6z1iH2ydwomoyCkB",
+    "source_ms": [
+      777,
+      1030
+    ]
+  },
+  "outside_2R.wav": {
+    "generation_id": "wB0W6z1iH2ydwomoyCkB",
+    "source_ms": [
+      777,
+      1030
+    ]
+  },
+  "outside_3L.wav": {
+    "generation_id": "wB0W6z1iH2ydwomoyCkB",
+    "source_ms": [
+      1072,
+      1350
+    ]
+  },
+  "outside_3R.wav": {
+    "generation_id": "wB0W6z1iH2ydwomoyCkB",
+    "source_ms": [
+      1072,
+      1350
+    ]
+  },
+  "outside_4L.wav": {
+    "generation_id": "wB0W6z1iH2ydwomoyCkB",
+    "source_ms": [
+      1412,
+      1699
+    ]
+  },
+  "outside_4R.wav": {
+    "generation_id": "wB0W6z1iH2ydwomoyCkB",
+    "source_ms": [
+      1412,
+      1699
+    ]
+  },
+  "outside_5L.wav": {
+    "generation_id": "wB0W6z1iH2ydwomoyCkB",
+    "source_ms": [
+      1735,
+      1999
+    ]
+  },
+  "outside_5R.wav": {
+    "generation_id": "wB0W6z1iH2ydwomoyCkB",
+    "source_ms": [
+      1735,
+      1999
+    ]
+  }
+}

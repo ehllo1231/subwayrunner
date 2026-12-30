@@ -1,0 +1,16 @@
+# Local reference footage and machine-specific tools
+/*.mp4
+/*.mov
+/.codex/*
+!/.codex/agents/
+/.codex/agents/*
+!/.codex/agents/gameplay_tester.toml
+Thumbs.db
+Desktop.ini
+*.log
+*.bak
+*.writing
+*.exe
+*.pck
+.env
+.env.*
