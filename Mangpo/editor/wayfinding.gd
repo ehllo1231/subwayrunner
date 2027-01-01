@@ -61,7 +61,7 @@ func _floor(level:int,exits:Array):
 	if _targets.is_empty(): return
 	var starts=[]
 	for o in layout.plan.data.items:
-		if o.k!="gate" or o.level!=level: continue
+		if o.k!="gate" or o.level!=level or o.get("transfer_end",false): continue
 		var gate=layout.parts[o.id]
 		var point=gate.c+gate.d*(gate.l*.5+1.3)
 		var start=_near(point,gate.y)

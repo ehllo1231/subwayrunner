@@ -18,6 +18,9 @@
 
 ## 플레이테스트
 
+- StationLab의 기능을 추가하거나 변경하면 독립 `editor_tester`가 직접 편집하고 피드백을 남긴다. 역할은 `.codex/agents/editor_tester.toml`에 정의한다. 담당자는 문제를 수정하고 같은 절차로 재검수한 결과를 `EDITOR_TEST_REPORT.md`에 남긴다.
+- `Mangpo`에서 `.\tools\playtest.ps1 -Editor -Source`로 소스를, `.\tools\playtest.ps1 -Editor`로 배포본을 검수한다. 별도 Windows 데스크톱과 새 `qa/editor/<Tag>` 폴더를 쓴다. 스테이징 빌드는 `-Pack build/StationLab-update.exe`를 추가한다.
+
 - 이동, 길 찾기, 렌더링에 영향을 주는 변경은 별도 `gameplay_tester`가 실제 게임에서 플레이한 뒤 담당자가 개선하고 같은 경로를 재검수한다. 역할 정의는 프로젝트 루트의 `.codex/agents/gameplay_tester.toml`에 있다.
 - F2 편집 맵은 맵 제작과 동선 확인이 목적임을 먼저 전달한다. 별도 요청이 없으면 사용자 지정 맵의 F2 플레이만 평가한다. 사실적 표현보다 조작감, 이동 난이도, 길 찾기, 가독성, 화면 안정성을 우선한다.
 - 사용자 앱과 저장 파일을 건드리지 않고 `tools/playtest.ps1`로 게임을 별도 실행한다. 걷기·달리기·정지·회전·점프에서 연속 프레임과 실제 이동을 확인한다. 의도한 시점 흔들림을 임의로 없애지 않는다.

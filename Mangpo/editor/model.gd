@@ -91,9 +91,23 @@ func build(layout,game:bool,mode:int,current:int,explode:bool,plan_only:=false):
 		var y=base(o)
 		var h=o.h
 		var c=r.c
-		if runtime and o.k=="wall" and plan.outside(o):
+		if r.has("transfer_end"):
+			_transfer_wall(r,y)
+		elif r.has("transfer_rail"):
+			_box(c,r.d,y+1.19,r.w,.22,r.l,"526271")
+			_box(c-r.d*.065,r.d,y+1.19,r.w,.105,.015,"ed774d")
+			_box(c,r.d,y+.5,r.w,.12,r.l,"667682")
+		elif runtime and o.k=="wall" and plan.outside(o):
 			_box(c,r.d,y+h*.5,r.w,h,r.l,"424953",4)
 		elif o.k=="gate":
+			if o.get("transfer_end",false):
+				# Closed readers have a red stop bar instead of the standard green arrows.
+				_box(c,r.d,y+h*.5,r.w,h,r.l,"8594a1")
+				_box(c,r.d,y+h,r.w+.014,.045,r.l,"d9e4e8")
+				var front=c-r.d*r.l*.5
+				_box(front,r.d,y+h*.77,r.w*.87,.23,.04,"202e39")
+				_box(front-r.d*.024,r.d,y+h*.77,r.w*.64,.055,.014,"ff4c38")
+				continue
 			if runtime and absf(r.l-1.755)<.001 and absf(h-1.04)<.001:
 				var part=Node3D.new()
 				add_child(part)
@@ -126,6 +140,26 @@ func build(layout,game:bool,mode:int,current:int,explode:bool,plan_only:=false):
 		signs=preload("res://editor/wayfinding.gd").new().generate(layout)
 		preload("res://editor/exit_signs.gd").new().build(self,signs)
 	_finish()
+
+func _transfer_wall(r,y):
+	_box(r.c,r.d,y+L.HALL_HEIGHT*.5,r.w,L.HALL_HEIGHT,r.l,"516170")
+	_box(r.c-r.d*.1,r.d,y+1.2,r.w,.14,.035,"e57d55")
+	_box(r.c-r.d*.1,r.d,y+2.45,r.w,.7,.035,"253a49")
+	if runtime:
+		_transfer_text(r,y+2.45,0.,r.o.n.left(16)+"   |   통행 종료",minf(.006,r.w/1050.))
+		var n=maxi(1,floori(r.w/2.))
+		for i in n:
+			_transfer_text(r,y+1.65,r.w*((i+.5)/n-.5),"통행 종료",minf(.0036,r.w/310.))
+
+func _transfer_text(r,y:float,offset:float,title:String,pixel:float):
+	var sign_text=Label3D.new()
+	sign_text.font=preload("res://editor/style.gd").font(true)
+	sign_text.font_size=56
+	sign_text.pixel_size=pixel
+	sign_text.text=title
+	sign_text.position=world(r.c-r.d*.13+r.u*offset,y)
+	sign_text.rotation.y=deg_to_rad(r.o.a)+PI
+	add_child(sign_text)
 
 func _material(key:int):
 	if not materials.has(key):

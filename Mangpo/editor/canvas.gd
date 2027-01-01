@@ -5,6 +5,7 @@ const S=preload("res://editor/style.gd")
 const Model=preload("res://editor/model.gd")
 const Connections=preload("res://editor/connections.gd")
 const Ops=preload("res://editor/selection_ops.gd")
+const City=preload("res://editor/city.gd")
 const MARK=Color("007796")
 const DRAG_THRESHOLD=4.0
 const TURN_RADIUS=58.
@@ -112,6 +113,10 @@ func frame(id:int,initial_map:=false):
 				if count==0: region.position=pt
 				region=region.expand(pt)
 				count+=1
+		if o.k=="station":
+			for site in City.surface(o):
+				for v in L.rect(P.center(site),P.right(site),P.axis(site),site.w,site.l):
+					region=region.expand(screen(v,host.model.base(o)))
 	if count:
 		var shift=region.get_center()-size*.5
 		if host.flat_view: focus+=Model.world(shift.rotated(-yaw)/scale_px(),0.)
@@ -120,13 +125,13 @@ func frame(id:int,initial_map:=false):
 		var h=maxf(1.,size.y-110.)
 		var margin=1.22 if id>=0 else 1.
 		var minimum=12. if host.flat_view else (21. if id>=0 else 15.)
-		scale_m=clampf(maxf(region.size.x/w,region.size.y/h)*scale_m*margin,minimum,6500.)
+		scale_m=clampf(maxf(region.size.x/w,region.size.y/h)*scale_m*margin,minimum,50000. if host.on_ground() else 6500.)
 		if initial_map and host.mode==0 and host.model.spread>0:
 			focus=Vector3(-4.,120.,-12.)
 			scale_m=clampf(maxf(300.,455.*size.y/maxf(1.,size.x)),245.,445.)
 	else:
 		focus=Vector3(0,plane(),0)
-		scale_m=80.
+		scale_m=520. if host.on_ground() else 80.
 	refresh()
 
 func draw_grid():
@@ -179,6 +184,12 @@ func corners(o,delta:=Vector2.ZERO)->PackedVector2Array:
 	return poly
 
 func outline(o,selected:bool,preview:=false,compact:=false,delta:=Vector2.ZERO):
+	if o.k=="station" and preview:
+		for part in City.surface(o):
+			var shape=corners(part,delta)
+			draw_colored_polygon(shape,Color("ffb428",.85) if part.k=="exit" else Color("008f9d",.22))
+			shape.append(shape[0])
+			draw_polyline(shape,MARK,1.1,true)
 	var poly=corners(o,delta)
 	var col=MARK if selected else Color("287c93",.85)
 	if preview: col=Color("006c74")
@@ -199,6 +210,10 @@ func outline(o,selected:bool,preview:=false,compact:=false,delta:=Vector2.ZERO):
 	if selected: draw_polyline(poly,Color(1.,1.,1.,.93),4.,true)
 	draw_polyline(poly,col,2.,true)
 	if not selected: return
+	if o.k=="station":
+		if preview:
+			tag(screen(P.center(o)+delta,plane()),"%s   %.1f°"%[o.n.left(22),o.a],MARK,Color.WHITE)
+		if host.edit_mode!="move" or preview: return
 	var axes_only=compact and not preview and host.edit_mode=="move" and o.id==host.selected
 	if compact and not axes_only: return
 	var start=(poly[0]+poly[1])*.5
@@ -209,7 +224,7 @@ func outline(o,selected:bool,preview:=false,compact:=false,delta:=Vector2.ZERO):
 		draw_line(p,p-start.direction_to(end)*9+normal*4,col,2.,true)
 		draw_line(p,p-start.direction_to(end)*9-normal*4,col,2.,true)
 	if host.edit_mode=="turn" and host.tool=="": return
-	if not compact and (preview or start.distance_to(end)>55):
+	if o.k!="station" and not compact and (preview or start.distance_to(end)>55):
 		var label_at=(start+end)*.5+normal*(o.w*scale_px()*.5+23+absf(normal.x)*42.)
 		label_at=label_at.clamp(Vector2(78,22),size-Vector2(78,39))
 		tag(label_at,"%.2f × %.2f m"%[o.w,o.l],Color("005569"),Color.WHITE)
@@ -277,6 +292,7 @@ func handles(o):
 	var a=screen(P.anchor(o,-1),z[0])
 	var b=screen(P.anchor(o,1),z[1])
 	var result={}
+	if o.k=="station" and host.edit_mode=="resize": return result
 	if host.edit_mode=="move":
 		var c=(a+b)*.5
 		for k in ["axis_x","axis_z"]:
@@ -351,10 +367,43 @@ func _finish_box(p:Vector2):
 	host.select_objects(box_ids)
 	cancel()
 
+func _exit_tag(pos:Vector2,direction:Vector2,flights:Array,used:Array)->Vector2:
+	var side=direction.orthogonal()
+	if side.dot(pos-size*.5)<0.: side=-side
+	var options=[direction,side,-side,(direction+side).normalized(),(direction-side).normalized()]
+	# Leave the gap between facing stairs open, even when the two labels
+	# technically fit. Their leader lines would point through each other.
+	for box in flights:
+		var diff=box.get_center()-pos
+		if diff.length()<90. and diff.dot(direction)>0. and absf(diff.dot(side))<18.:
+			options=[side,-side,direction]
+			break
+	var fallback=pos
+	for distance in [31.,54.,78.]:
+		for axis in options:
+			var target=(pos+axis*distance).clamp(Vector2(18,18),size-Vector2(18,28))
+			var rect=Rect2(target-Vector2(17,14),Vector2(34,28))
+			if used.any(func(other):return other.intersects(rect)): continue
+			fallback=target
+			if flights.any(func(box):return box.intersects(rect)): continue
+			used.append(rect)
+			return target
+	used.append(Rect2(fallback-Vector2(17,14),Vector2(34,28)))
+	return fallback
+
 func markers():
 	hits=[]
 	if not host.labels_on: return
+	if host.on_ground(): return
 	var used=[]
+	var flights=[]
+	if host.flat_view:
+		for r in host.layout.links:
+			if r.o.k!="exit" or not host.model.allowed(r.o): continue
+			var pts=corners(r.o)
+			var bounds=Rect2(pts[0],Vector2.ZERO)
+			for pt in pts: bounds=bounds.expand(pt)
+			flights.append(bounds.grow(2.))
 	for o in host.plan.data.items:
 		if o.k!="exit" or not host.model.allowed(o): continue
 		var end=P.anchor(o,1)
@@ -365,15 +414,7 @@ func markers():
 		var d=screen(end+P.axis(o),host.model.high(o))-pos
 		var direction=d.normalized()
 		if absf(direction.y)<.35: direction=(direction+Vector2(0,signf(end.x+.01))).normalized()
-		var target=pos+direction*31
-		for j in 10:
-			var clear=true
-			for other in used:
-				if absf(other.x-target.x)<30. and absf(other.y-target.y)<28.: clear=false
-			if clear: break
-			target.y+=28*signf(direction.y+.001)
-		target=target.clamp(Vector2(16,18),size-Vector2(16,28))
-		used.append(target)
+		var target=_exit_tag(pos,direction,flights,used)
 		var color=Color("936322")
 		draw_line(pos,target,color,1.25,true)
 		draw_circle(pos,3.,color)
@@ -403,6 +444,42 @@ func markers():
 		draw_circle(b,3.,Color("40718a"))
 		draw_circle(a,3.,Color("40718a"))
 
+func city_markers():
+	var occupied=[]
+	var visible_area=Rect2(Vector2.ZERO,size)
+	for item in host.plan.data.items:
+		if item.k!="station": continue
+		if host.selection.has(item.id) and drag=="edit" and triggered: continue
+		var center=screen(P.center(item),plane())
+		var title="#%d  %s"%[item.id,item.n.left(20)]
+		var half=host.bold.get_string_size(title,HORIZONTAL_ALIGNMENT_LEFT,-1,14).x*.5+8.
+		if visible_area.has_point(center):
+			var avoid=[]
+			if host.selected==item.id and host.edit_mode=="move":
+				for tip in handles(item).values(): avoid.append(Rect2(center,tip-center).abs().grow(14))
+			var offset=0 if avoid.is_empty() and not host.selection.has(item.id) else 35
+			for shift in [offset,-35,35,88,-112,116,-140]:
+				var target=center+Vector2(0,shift)
+				var box=Rect2(target-Vector2(half,13),Vector2(half*2,26))
+				if not visible_area.encloses(box) or (avoid+occupied).any(func(other): return other.intersects(box)): continue
+				occupied.append(box)
+				hits.append([tag(target,title,S.BLUE,Color.WHITE,Color.WHITE,true,14),item.id])
+				break
+	for item in host.plan.data.items:
+		if item.k!="station": continue
+		for part in item.station.items:
+			if part.k!="exit": continue
+			var at=screen(City.world_point(item,P.anchor(part,1)),plane())
+			if not visible_area.has_point(at): continue
+			var bounds=Rect2(at-Vector2(14,13),Vector2(28,26))
+			if occupied.any(func(other):return other.intersects(bounds)): continue
+			if scale_px()<1.4:
+				draw_circle(at,3.,Color("bd750c"))
+				continue
+			occupied.append(bounds)
+			var hit=tag(at,str(int(part.get("num",part.id))),Color("ffda82"),Color("533914"),Color("b68a3a"),true,12)
+			hits.append([hit,item.id])
+
 func _draw():
 	if not host.initialized: return
 	if host.playing:
@@ -413,7 +490,10 @@ func _draw():
 	if hover>=0 and not host.selection.has(hover) and host.plan.by_id.has(hover) and drag=="":
 		outline(host.plan.by_id[hover],false)
 	markers()
-	if drag=="box" and triggered:
+	if host.tool=="station" and not host.pending_station.is_empty():
+		outline(host.pending_station,true,true)
+		tag(Vector2(size.x*.5,23),"클릭하여 배치    ·    R 회전    ·    Esc 취소",MARK,Color.WHITE)
+	elif drag=="box" and triggered:
 		draw_rect(box_rect,Color(MARK,.09))
 		for id in box_ids:
 			if host.model.allowed(host.plan.by_id[id]): outline(host.plan.by_id[id],true,true,true)
@@ -439,6 +519,7 @@ func _draw():
 		outline(host.plan.by_id[host.selected],true)
 	if host.edit_mode=="turn" and host.tool=="" and host.selected>=0 and drag!="box":
 		draw_turn()
+	if host.on_ground() and host.labels_on: city_markers()
 	# Camera triad is aligned with the actual station coordinates.
 	var center=Vector2(size.x-56,54.)
 	for a in [[Vector3.RIGHT,"X",Color("a64e3c")],[Vector3.BACK,"Z",Color("2a6593")],[Vector3.UP,"Y",Color("22836b")]]:
@@ -539,7 +620,7 @@ func _gui_input(e):
 				if host.selected>=0: pivot=host.model.base(host.plan.by_id[host.selected])
 				elif hover>=0 and host.plan.by_id.has(hover): pivot=host.model.base(host.plan.by_id[hover])
 				var a=intersect(p,pivot)
-				scale_m=clampf(scale_m*(.835 if e.button_index==MOUSE_BUTTON_WHEEL_UP else 1.1976),4.,6500.)
+				scale_m=clampf(scale_m*(.835 if e.button_index==MOUSE_BUTTON_WHEEL_UP else 1.1976),4.,50000. if host.on_ground() else 6500.)
 				refresh()
 				focus=Model.world(intersect(size*.5,pivot),pivot)+Model.world(a-intersect(p,pivot),0.)
 				refresh()
@@ -571,6 +652,9 @@ func _press(p:Vector2,double:bool,ctrl:=false):
 	cancel()
 	start_mouse=p
 	prev_mouse=p
+	if host.tool=="station":
+		host.place_pending(snap(intersect(p,plane())))
+		return
 	if host.tool=="spawn":
 		var id=pick(p,true)
 		if id<0: host.hint("바닥 위를 클릭하세요."); return
@@ -593,6 +677,9 @@ func _press(p:Vector2,double:bool,ctrl:=false):
 		id=pick(p)
 		if id<0:
 			drag="background" if host.drag_mode=="pan" else "box"
+			return
+		if double and host.plan.by_id[id].k=="station":
+			host.open_scope(id)
 			return
 		if double or host.edit_mode=="turn":
 			host.select_object(id,double)
@@ -631,6 +718,9 @@ func _motion(e):
 	elif drag in ["draw","edit"]:
 		_preview(p,e.shift_pressed,e.ctrl_pressed)
 	else:
+		if host.tool=="station":
+			P.shift(host.pending_station,snap(intersect(p,plane())))
+			queue_redraw()
 		if host.tool in P.TYPES:
 			var obj=host.stamp(host.tool,snap(intersect(p,plane())),true)
 			if not obj.is_empty():

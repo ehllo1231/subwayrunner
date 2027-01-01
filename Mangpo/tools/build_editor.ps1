@@ -20,6 +20,10 @@ function Invoke-StationLabGodot([string]$logName,[string]$rootPath,[string[]]$ex
 if (!(Test-Path -LiteralPath '.godot/imported')) { Invoke-StationLabGodot "project-import" $base @("--import") }
 Invoke-StationLabGodot "routes" $base @("--script","res://tools/editor_test.gd","--quit-after","30")
 Get-Content -LiteralPath (Join-Path $logdir "routes.log") -Tail 6
+Invoke-StationLabGodot "city" $base @("--script","res://tools/city_test.gd","--quit-after","120")
+$cityLog=Join-Path $logdir "city.log"
+if (!(Select-String -LiteralPath $cityLog -Pattern '^CITY CHECKS [0-9]+ failures 0$')) { throw "City tests did not complete" }
+Get-Content -LiteralPath $cityLog -Tail 1
 Invoke-StationLabGodot "input" $base @("--script","res://tools/editor_interaction.gd","--quit-after","1200")
 $inputLog=Join-Path $logdir "input.log"
 if (!(Select-String -LiteralPath $inputLog -Pattern '^INPUT CHECKS [0-9]+ failures 0$')) { throw "Input tests did not complete" }

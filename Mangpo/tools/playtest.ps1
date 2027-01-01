@@ -1,4 +1,4 @@
-# Exercise the actual game's F2 map picker and movement in an isolated Windows desktop.
+# Exercise the game's F2 map picker or StationLab on an isolated Windows desktop.
 # The editor and any interactive game windows continue to receive their own input.
 param(
     [string]$Script='tools/gameplay_tour.gd',
@@ -7,7 +7,8 @@ param(
     [string]$Pack='build/Mangpo-Station.exe',
     [string]$Godot="$env:LOCALAPPDATA\MetroDashTools\Godot_v4.8-stable_win64.exe",
     [ValidateRange(10,240)][int]$Rate=60,
-    [switch]$Source
+    [switch]$Source,
+    [switch]$Editor
 )
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
@@ -15,14 +16,24 @@ function Resolve-PlaytestFile([string]$Name) {
     if (-not [IO.Path]::IsPathRooted($Name)) { $Name=Join-Path $root $Name }
     return (Get-Item -LiteralPath $Name -ErrorAction Stop).FullName
 }
+if ($Editor) {
+    if (!$PSBoundParameters.ContainsKey('Script')) { $Script='tools/editor_city_playtest.gd' }
+    if (!$PSBoundParameters.ContainsKey('Pack')) { $Pack='build/StationLab.exe' }
+    if (!$PSBoundParameters.ContainsKey('Tag')) { $Tag='city-'+(Get-Date -Format yyyyMMdd-HHmmss) }
+}
 $exe=Resolve-PlaytestFile $Godot
 $replay=Resolve-PlaytestFile $Script
 $map=Resolve-PlaytestFile $MapPath
-$out=Join-Path $root "qa\gameplay\$Tag"
+$folder=if ($Editor) {'editor'} else {'gameplay'}
+$out=Join-Path $root "qa\$folder\$Tag"
+if ($Editor -and (Test-Path -LiteralPath $out)) { throw 'Choose a new -Tag for the editor captures' }
 New-Item -Path $out -ItemType Directory -Force | Out-Null
 $log=Join-Path $out 'session.log'
 $mapHash=(Get-FileHash -LiteralPath $map).Hash
-$arguments='--path . --display-driver windows --rendering-method forward_plus --rendering-driver vulkan --audio-driver Dummy --resolution 1280x720 --fixed-fps '+$Rate+' --quit-after 12000 --log-file "'+$log+'" --script "'+$replay+'"'
+$renderer=if ($Editor) {
+    '--single-window --rendering-method gl_compatibility --rendering-driver opengl3 --resolution 1600x900'
+} else { '--rendering-method forward_plus --rendering-driver vulkan --resolution 1280x720' }
+$arguments='--path . --display-driver windows '+$renderer+' --audio-driver Dummy --fixed-fps '+$Rate+' --quit-after 12000 --log-file "'+$log+'" --script "'+$replay+'"'
 if (-not $Source) {
     $game=Resolve-PlaytestFile $Pack
     $arguments+=' --main-pack "'+$game+'"'
@@ -74,12 +85,18 @@ Add-Type -TypeDefinition $desktopSource
 # Two game scenes in parallel can exhaust both VRAM and system memory on this PC.
 $slot=[System.Threading.Mutex]::new($false,'Local\Mangpo_F2_Replay')
 $held=$false
+$originalData=$env:APPDATA
 try {
     try { $held=$slot.WaitOne(610000) }
     catch [System.Threading.AbandonedMutexException] { $held=$true }
     if (-not $held) { throw 'Another F2 replay is still running' }
+    if ($Editor) {
+        $env:APPDATA=Join-Path $out 'profile'
+        New-Item -Path $env:APPDATA -ItemType Directory -Force | Out-Null
+    }
     $result=[MangpoPlaytestDesktop]::Run($exe,$arguments,$root)
 } finally {
+    if ($Editor) { $env:APPDATA=$originalData }
     if ($held) { $slot.ReleaseMutex() }
     $slot.Dispose()
 }
@@ -87,5 +104,9 @@ if ((Get-FileHash -LiteralPath $map).Hash -ne $mapHash) { throw 'Map changed dur
 Get-Content -LiteralPath $log -Encoding UTF8 -Tail 38
 if ($result -or (Select-String -CaseSensitive -LiteralPath $log -Pattern '^SCRIPT ERROR|^ERROR:|^SHADER ERROR')) {
     throw "Playtest failed ($result). See $log"
+}
+if ($Editor -and $Script -eq 'tools/editor_city_playtest.gd' -and
+    !(Select-String -LiteralPath $log -Pattern '^EDITOR CITY CHECKS [0-9]+ failures 0$')) {
+    throw "Editor replay did not complete. See $log"
 }
 Write-Output "Capture folder $out"

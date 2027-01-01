@@ -78,6 +78,10 @@ static func capture(plan,ids:Dictionary)->Dictionary:
 
 static func paste_error(plan,clip:Dictionary,target:int)->String:
 	if clip.is_empty(): return "먼저 시설을 복사하세요."
+	for item in clip.items:
+		if plan.data.format==P.CITY and item.k not in P.GROUND_TYPES and item.k!="station":
+			return "역 시설은 역을 선택한 뒤 붙여넣으세요."
+		if plan.data.format!=P.CITY and item.k=="station": return "역은 전체 지상에만 배치할 수 있습니다."
 	if plan.data.items.size()+clip.items.size()>P.MAX_ITEMS: return "맵에 최대 %d개까지 배치할 수 있습니다."%P.MAX_ITEMS
 	if target>=0: return ""
 	for o in clip.items:
@@ -107,7 +111,9 @@ static func paste(plan,clip:Dictionary,delta:Vector2,target:int)->Dictionary:
 		if obj.k=="exit":
 			obj.num=reserve(exits)
 			obj.n="%d번 출구"%obj.num
-		else: obj.n+=" 복사"
+		else:
+			obj.n+=" 복사"
+			if obj.k=="station": obj.station.title=obj.n
 	# Resolve links after all IDs have been allocated, even for reordered files.
 	for source in clip.items:
 		if not source.has("owner"): continue

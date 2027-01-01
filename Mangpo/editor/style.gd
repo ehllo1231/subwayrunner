@@ -8,6 +8,7 @@ const SOFT=Color("edf1f4")
 const BLUE=Color("006d78")
 const FOCUS=Color("d4ecef")
 const GLYPHS={
+	"station":"M2 18V9l10-6 10 6v9M6 19V9h12v10M4 21h16M9 12v4h6v-4z",
 	"brand":"M3 18V6l9-4 9 4v12l-9 4z M7 8l5-2 5 2v6l-5 2-5-2z M7 18l3-3m4 0 3 3",
 	"platform":"M2 8l14-4 6 3-14 5-6-4v5l6 4 14-5V7M8 12v5M4 19l4 2 13-5M6 7l6 4",
 	"train":"M5 16V6q0-3 7-3t7 3v10l-2 2H7z M5 11h14M9 6h6M8 14h1m6 0h1M9 18l-3 3m9-3 3 3",

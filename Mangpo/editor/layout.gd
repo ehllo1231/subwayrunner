@@ -52,6 +52,8 @@ func _init(source,for_game:=false,flat:=false):
 	for o in plan.data.items:
 		var r=record(o,P.center(o),P.axis(o),o.w,o.l,plan.y(o),plan.top(o))
 		parts[o.id]=r
+		# City footprints are editing handles, never collision boxes.
+		if o.k=="station": continue
 		if o.k in P.LINKS:
 			links.append(r)
 			if r.h-r.y<.08 or r.h-r.y>r.l*.94: warnings.append([o.id,"층 높이와 경사를 확인하세요"])
@@ -182,6 +184,14 @@ func _solid(r):
 		return
 	var count=clampi(roundi((r.w-.3)/1.08),1,50)
 	r.lanes=count
+	if r.o.get("transfer_end",false):
+		# Closed lane rail at the entrance keeps the player back from the sign.
+		var rail=record(r.o,r.c-r.d*r.l*.46,r.d,r.w,.12,r.y,r.y+1.3)
+		rail.transfer_rail=true
+		solids.append(rail)
+		var barrier=record(r.o,r.c+r.d*r.l*.24,r.d,r.w,.16,r.y,r.y+HALL_HEIGHT)
+		barrier.transfer_end=true
+		solids.append(barrier)
 	for i in count+1:
 		solids.append(record(r.o,r.c+r.u*(r.w-.3)*(float(i)/count-.5),r.d,.30,r.l,r.y,r.h))
 
@@ -337,8 +347,12 @@ func start_pose(id:=-1,point=null,level:=-1)->Dictionary:
 		for r in decks:
 			if level<0 or r.o.level==level: id=r.o.id; break
 	var o=plan.by_id.get(id)
+	if o and o.k=="platform" and point==null and not plan.city_starts.is_empty():
+		point=P.center(o)+P.right(o)*minf(2.2,o.w*.3)+P.axis(o)*minf(2.475,o.l*.2)
 	if o and o.k=="exit" and point==null:
 		point=P.anchor(o,-1)-P.axis(o)*1.45
+	if o and o.get("transfer_end",false) and point==null:
+		point=P.anchor(o,-1)-P.axis(o)*5.
 	var eye=spawn(id,point)
 	var yaw=deg_to_rad(o.a)+PI if o else 0.
 	if o and o.k=="platform":

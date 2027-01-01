@@ -2,6 +2,8 @@
 
 Godot 4.8로 만든 망포역 게임과 층별 맵 편집기가 [Mangpo](Mangpo)에 함께 있다. 2D에서 시설을 배치하고 3D로 확인한 뒤 같은 맵을 직접 걸어 볼 수 있다.
 
+**여러 역을 한 지상에 배치하려면** StationLab에서 **Ctrl+O**로 [세 역 예시 도시](Mangpo/maps/StationLab-City.station)를 연다. 역을 더블클릭하면 선택한 역의 층을 편집한다. **전체 지상**을 누르면 거리로 돌아온다. [역 샘플과 도시 편집 안내](Mangpo/StationLab.md) · [편집기 검수 기록](Mangpo/EDITOR_TEST_REPORT.md)
+
 ![StationLab의 B1 대합실과 8개 출구](Mangpo/qa/editor/stationlab/toolbar.png)
 
 ## 다른 PC에서 이어서 작업하기

@@ -23,6 +23,8 @@ var restore_panels=true
 var plan_pose={}
 var help_strip:Label
 var autosave:Timer
+var scope_views={}
+var station_dir=""
 
 var idle_saving=false
 var move_set=Prefs.new("user://movement.cfg",true)
@@ -62,6 +64,11 @@ func _on_drop(files:PackedStringArray):
 	if playing or dialog or not initialized: return
 	for path in files:
 		if path.get_extension().to_lower()!="station": continue
+		if on_ground():
+			var doc=P.load_file(path)
+			if doc is Dictionary and doc.format==P.SCHEMA:
+				import_station(path)
+				return
 		if changed: confirm("현재 맵의 변경 사항을 버리고 다른 맵을 열까요?",load_map.bind(path))
 		else: load_map(path)
 		return
@@ -77,6 +84,7 @@ func _notification(what):
 func rebuild(recompute:=true):
 	if playing: return
 	overlay.cancel()
+	if station_id>=0 and recompute: City.sync(city.by_id[station_id])
 	if recompute or (not flat_view and layout.drawing_only):
 		plan.index()
 		layout=L.new(plan,false,flat_view)
@@ -85,7 +93,10 @@ func rebuild(recompute:=true):
 	viewport.get_parent().visible=not flat_view
 	viewport.disable_3d=flat_view
 	overlay.floor_plan.visible=flat_view
-	model.build(layout,false,mode,active,exploded,flat_view)
+	if on_ground() and not flat_view:
+		mode=2
+		model.build(L.new(City.flatten(city)),false,2,0,false)
+	else: model.build(layout,false,mode,active,exploded,flat_view)
 	if flat_view: overlay.floor_plan.prepare()
 	var hidden={}
 	for id in selection.keys():
@@ -108,8 +119,14 @@ func update_status():
 	if playing: return
 	var p=overlay.status_pos
 	coords.text="%s    X %.2f    Z %.2f m"%[plan.data.levels[active].name,p.x,p.y]
-	if hint_time>Time.get_ticks_msec():
+	if tool=="station":
+		footer.text="역 배치   ·   클릭으로 놓기    R 90° 회전    Esc 취소"
+	elif hint_time>Time.get_ticks_msec():
 		footer.text=hint_message
+	elif is_station():
+		footer.text="역 전체 이동  ·  R 90° 회전  ·  2 회전 도구  ·  더블클릭으로 역 편집"
+	elif on_ground() and tool=="" and selection.is_empty():
+		footer.text="역 배치 또는 .station 끌어놓기  ·  역 더블클릭으로 편집  ·  Ctrl+S 도시 저장"
 	elif tool in P.TYPES:
 		footer.text=P.TYPES[tool][0]+"    클릭 또는 드래그  ·  Ctrl 45° 고정  ·  Shift 맞춤 해제  ·  Esc 종료"
 	elif tool=="spawn": footer.text="시작할 바닥을 클릭하세요.  Esc 취소"
@@ -131,7 +148,7 @@ func hint(msg:String):
 	update_status()
 
 func snapshot():
-	return [plan.data.duplicate(true),selection.duplicate(),active,rev]
+	return [document().data.duplicate(true),selection.duplicate(),active,rev,station_id]
 
 func remember():
 	history.append(snapshot())
@@ -146,14 +163,26 @@ func replay(from:Array,to:Array):
 	if from.is_empty(): return
 	to.append(snapshot())
 	var s=from.pop_back()
-	plan.data=s[0]
-	plan.index()
+	var root=document()
+	root.data=s[0]
+	root.index()
+	var switched=station_id!=s[4]
+	station_id=s[4]
+	plan=City.from_data(root.by_id[station_id].station) if station_id>=0 else root
+	if switched:
+		flat_view=true
+		mode=3
+		plan_pose={}
+		find.clear()
+		overlay.yaw=PI*.5
+		overlay.elevation=PI*.5
 	selection=s[1]
 	active=s[2]
 	rev=s[3]
 	changed=rev!=saved
 	working_dy=plan.by_id[selected].dy if selection.size()==1 and plan.by_id.has(selected) else 0.
 	tool=""
+	pending_station={}
 	autosave.start(1.6)
 	for id in selection:
 		if plan.by_id.has(id) and not model.allowed(plan.by_id[id]):
@@ -162,6 +191,7 @@ func replay(from:Array,to:Array):
 			mode=0
 			break
 	rebuild()
+	if switched: overlay.reset_view()
 
 func switch_projection(flat:bool):
 	if flat==flat_view: return
@@ -277,7 +307,12 @@ func select_objects(ids:Dictionary,zoom:=false):
 	else: redraw()
 
 func set_tool(k:String):
+	if k=="resize" and is_station():
+		hint("역은 이동하거나 회전할 수 있습니다. 내부를 바꾸려면 더블클릭하세요.")
+		return
+	if on_ground() and k in P.TYPES and k not in P.GROUND_TYPES: return
 	overlay.cancel()
+	pending_station={}
 	hint_time=0
 	if k in DRAG_MODES: drag_mode=k
 	if k in EDIT_MODES: edit_mode=k
@@ -352,6 +387,7 @@ func turn_selection(degrees:float):
 	rebuild()
 
 func commit_shape(o,create:bool):
+	if create and not has_room(1): return
 	sizing(o)
 	if not create and o==plan.by_id.get(o.id): return
 	remember()
@@ -407,6 +443,7 @@ func edit_prop(key,value):
 		Connections.detach(plan,o)
 		var base=P.anchor(o,-1)
 		o[key]=value
+		if o.k=="station" and key=="n": o.station.title=value
 		sizing(o)
 		if key in ["l","a"] and o.k in P.LINKS:
 			P.shift(o,base+P.axis(o)*o.l*.5)
@@ -431,6 +468,7 @@ func paste_items(clip:Dictionary,point:Vector2):
 		target_level=active
 	var problem=Ops.paste_error(plan,clip,target_level)
 	if problem!="": hint(problem); return
+	if not has_room(City.item_count(clip.items)): return
 	var level=target_level if target_level>=0 else clip.level
 	var delta=clip.right*(clip.span+step)
 	if point.is_finite() and Rect2(Vector2.ZERO,overlay.size).has_point(point):
@@ -473,10 +511,31 @@ func command(id:String,point:=Vector2.INF):
 	if f is LineEdit: f.release_focus()
 	var o=plan.by_id.get(selected)
 	overlay.cancel()
+	if tool=="station":
+		if id=="rotate":
+			pending_station.a=fposmod(pending_station.a+90.,360.)
+			redraw()
+			return
+		if id not in ["home","grid","snap","labels","panel"]: set_tool("")
+	if id.begins_with("station_"):
+		open_scope(id.trim_prefix("station_").to_int())
+		return
+	if on_ground() and id in ["addfloor","editfloor"]:
+		hint("층을 관리할 역을 먼저 선택하세요.")
+		return
 	if selection.size()>1 and id in ["split","autolink"]:
 		hint("이 작업은 시설을 한 개만 선택한 뒤 사용할 수 있습니다.")
 		return
 	match id:
+		"city": show_city()
+		"place_station": browse(false,"place")
+		"export_station":
+			if on_ground() and not is_station(): hint("내보낼 역을 선택하세요.")
+			else: browse(true,"export")
+		"sample_small","sample_medium","sample_large":
+			if city!=null: prepare_station(sample(id).data)
+			elif changed: confirm("저장하지 않은 변경 사항을 버리고 샘플을 열까요?",perform.bind(id))
+			else: perform(id)
 		"pan","select","move","turn","resize": set_tool(id)
 		"home": overlay.reset_view()
 		"fit","fit2": overlay.frame(selected)
@@ -495,6 +554,12 @@ func command(id:String,point:=Vector2.INF):
 		"panel":
 			sidebar_left.visible=not sidebar_left.visible
 			sidebar_right.visible=sidebar_left.visible
+		"transfer_end":
+			if o and o.k=="gate" and selection.size()==1:
+				remember()
+				if o.get("transfer_end",false): o.erase("transfer_end")
+				else: o.transfer_end=true
+				rebuild()
 		"split":
 			if o and o.k=="passage" and o.l>=2.:
 				remember()
@@ -537,6 +602,8 @@ func command(id:String,point:=Vector2.INF):
 		"play": begin_play(); return
 		"place_spawn": set_tool("spawn")
 		"help": message("조작 안내","\n".join([
+			"역 샘플 → 편집 → 다른 이름으로 저장     파일 → 새 도시 → 역 배치",
+			"전체 지상  역 더블클릭으로 내부 편집     R 회전     Ctrl+S 도시 전체 저장",
 			"빈 곳 왼쪽 드래그     M  화면 이동     V  다중 선택",
 			"오른쪽 드래그  시점 회전     휠 드래그  화면 이동     휠 스크롤  확대와 축소",
 			"Ctrl+클릭으로 선택을 더하거나 뺍니다. Ctrl+드래그로 바닥 위에서도 선택합니다.",
@@ -556,7 +623,7 @@ func command(id:String,point:=Vector2.INF):
 			"WASD  이동     Shift  달리기     Space  점프     N  소리 전환",
 			"Ctrl+S  저장     Ctrl+Z / Y  실행 취소 / 다시 실행"]))
 		"about": message("StationLab","망포역 K241   /   3D 역 설계 에디터\n망포역 원본은 언제든 파일 메뉴에서 열 수 있습니다.\n층 분리는 편집용 표시입니다. 플레이할 때는 실제 높이로 돌아옵니다.\n플레이 테스트는 편집한 동선과 치수를 확인하는 간략화된 모델입니다.\n기본 이동 설정은 망포역의 movement.cfg에서 읽습니다.")
-		"new","template","open","quit","restore":
+		"new","new_city","template","open","quit","restore":
 			if changed: confirm("저장하지 않은 변경 사항을 버릴까요?",func(): perform(id))
 			else: perform(id)
 		"save","saveas":
@@ -572,11 +639,129 @@ func perform(id):
 		"quit": get_tree().quit()
 		"open": browse(false)
 		"restore": load_map(BACKUP,true)
+		"new_city": install_plan(City.create(),"")
+		"sample_small","sample_medium","sample_large":
+			install_plan(sample(id),"")
+			hint("샘플을 열었습니다. 편집한 뒤 Ctrl+Shift+S로 새 역을 저장하세요.")
 		"template","new":
 			install_plan(P.new(id=="template"),"",id=="template")
 
+func sample(id:String):
+	return Samples.make(["sample_small","sample_medium","sample_large"].find(id))
+
+func has_room(extra:int)->bool:
+	if City.item_count(document().data.items)+extra<=P.MAX_ITEMS: return true
+	hint("최대 시설 수 %d개를 초과합니다."%P.MAX_ITEMS)
+	return false
+
+func show_city():
+	if city!=null:
+		if on_ground(): overlay.reset_view()
+		else: open_scope(-1)
+		return
+	# Starting from a single station preserves all edits in a new, unsaved document.
+	var ground=City.create()
+	var first=-1
+	if not plan.data.items.is_empty():
+		var center=City.footprint(plan.data).get_center()
+		first=City.place(ground,City.placement(plan.data,center))
+	install_plan(ground,"")
+	if first>=0:
+		saved=-1
+		changed=true
+		autosave.start(1.6)
+		edit_mode="move"
+		select_object(first)
+		hint("현재 역을 담은 새 도시입니다. Ctrl+S로 도시를 별도 저장하세요.")
+
+func open_scope(id:int):
+	if city==null or station_id==id: return
+	if id>=0 and (not city.by_id.has(id) or city.by_id[id].k!="station"): return
+	overlay.cancel()
+	scope_views[station_id]={"active":active,"focus":overlay.focus,"scale":overlay.scale_m,"yaw":overlay.yaw,"flat":flat_view}
+	if station_id>=0: City.sync(city.by_id[station_id])
+	var old=station_id
+	station_id=id
+	plan=city if id<0 else City.from_data(city.by_id[id].station)
+	var pose=scope_views.get(id,{})
+	active=clampi(pose.get("active",1),0,plan.data.levels.size()-1)
+	working_dy=0.
+	mode=3
+	flat_view=true
+	selected=old if id<0 and city.by_id.has(old) else -1
+	edit_mode="move" if id<0 else "resize"
+	tool=""
+	pending_station={}
+	plan_pose={}
+	hint_time=0
+	find.clear()
+	rebuild()
+	if pose.get("flat",false):
+		overlay.focus=pose.focus
+		overlay.scale_m=pose.scale
+		overlay.yaw=pose.yaw
+		overlay.elevation=PI*.5
+		redraw()
+	else: overlay.reset_view()
+
+func import_station(path:String):
+	var doc=P.load_file(path)
+	if doc is String: message("역 배치",doc); return
+	if doc.format!=P.SCHEMA:
+		message("역 배치","도시 파일은 파일 → 맵 열기로 여세요. 역 파일만 배치할 수 있습니다.")
+		return
+	station_dir=path.get_base_dir()
+	Connections.repair_docks(City.from_data(doc))
+	prepare_station(doc)
+
+func prepare_station(doc:Dictionary):
+	if doc.items.is_empty(): hint("빈 역입니다. 시설을 배치한 후 저장하세요."); return
+	if not has_room(doc.items.size()): return
+	if not on_ground(): show_city()
+	if not flat_view: set_view(true)
+	selected=-1
+	pending_station=City.placement(doc,Vector2(overlay.focus.x,overlay.focus.z))
+	tool="station"
+	edit_mode="move"
+	overlay.scale_m=maxf(overlay.scale_m,maxf(pending_station.w,pending_station.l)*1.4)
+	refresh_list()
+	refresh_props()
+	refresh_buttons()
+	update_status()
+	redraw()
+
+func place_pending(point:Vector2):
+	if not on_ground() or pending_station.is_empty(): return
+	remember()
+	P.shift(pending_station,point)
+	selected=City.place(city,pending_station)
+	pending_station={}
+	tool=""
+	hint_time=0
+	rebuild()
+
+func export_station(path:String):
+	if path.get_extension().to_lower()!="station": path+=".station"
+	if city!=null and path.simplify_path().nocasecmp_to(current_path.simplify_path())==0:
+		message("역 저장","도시 파일과 다른 이름으로 저장하세요.")
+		return
+	var doc=plan.by_id[selected].station if on_ground() else plan.data
+	var copy=City.from_data(doc.duplicate(true))
+	copy.data.title=path.get_file().get_basename()
+	var err=copy.store(path)
+	if err!="": message("역 저장",err); return
+	station_dir=path.get_base_dir()
+	hint("역을 내보냈습니다.  "+path.get_file())
+
 func install_plan(other,path:String,original:=false):
+	hint_time=0
+	hint_message=""
+	city=other if other.data.format==P.CITY else null
+	station_id=-1
+	scope_views.clear()
+	pending_station={}
 	plan=other
+	flat_view=true
 	plan_pose={}
 	active=mini(1,plan.data.levels.size()-1)
 	selected=-1
@@ -595,10 +780,13 @@ func install_plan(other,path:String,original:=false):
 	find.clear()
 	rebuild()
 	overlay.reset_view(original)
+	if on_ground() and plan.data.items.is_empty():
+		overlay.scale_m=520.
+		overlay.refresh()
 
 func _backup():
 	if changed and current_path!=BACKUP:
-		var err=plan.store(BACKUP)
+		var err=document().store(BACKUP)
 		if err!="": hint("자동 저장 실패 · "+err)
 
 func load_map(path:String,recovery:=false):
@@ -606,10 +794,14 @@ func load_map(path:String,recovery:=false):
 	if doc is String:
 		message("맵 열기",doc if not recovery else "복구할 자동 저장 파일이 없습니다.")
 		return false
-	var new_plan=P.new(false)
-	new_plan.data=doc
-	new_plan.index()
-	var repaired=Connections.repair_docks(new_plan)
+	var new_plan=City.from_data(doc)
+	var repaired=0
+	if doc.format==P.CITY:
+		for o in doc.items:
+			if o.k=="station": repaired+=Connections.repair_docks(City.from_data(o.station))
+	else:
+		repaired=Connections.repair_docks(new_plan)
+		station_dir=path.get_base_dir()
 	install_plan(new_plan,"" if recovery else path)
 	if recovery or repaired>0:
 		changed=true
@@ -620,12 +812,25 @@ func load_map(path:String,recovery:=false):
 
 func save_map(path:String):
 	if path.get_extension().to_lower()!="station": path+=".station"
-	var err=plan.store(path)
-	if err!="": message("저장 오류",err); return false
+	var doc=document()
+	var old_title=doc.data.title
+	if path!=current_path and (old_title in Samples.TITLES or old_title in ["새 역","새 도시","망포역 K241"] or old_title==current_path.get_file().get_basename()):
+		doc.data.title=path.get_file().get_basename()
+	var err=doc.store(path)
+	if err!="":
+		doc.data.title=old_title
+		message("저장 오류",err)
+		return false
+	# A filename-derived label belongs to the document, not to a geometry edit.
+	if doc.data.title!=old_title:
+		for snapshot_data in history+future:
+			if snapshot_data[0].title==old_title: snapshot_data[0].title=doc.data.title
+	if city==null: station_dir=path.get_base_dir()
 	changed=false
 	current_path=path
 	saved=rev
 	autosave.stop()
+	refresh_props()
 	refresh_buttons()
 	hint("저장 완료   "+path.get_file()+"    ·    게임에서 Ctrl+O로 열기 / Ctrl+R로 다시 불러오기")
 	return true
@@ -635,20 +840,28 @@ func dispose(d):
 	if dialog==d: dialog=null
 	d.queue_free()
 
-func browse(write:bool):
+func browse(write:bool,purpose:="document"):
 	var d=FileDialog.new()
 	dialog=d
 	d.access=FileDialog.ACCESS_FILESYSTEM
 	d.file_mode=FileDialog.FILE_MODE_SAVE_FILE if write else FileDialog.FILE_MODE_OPEN_FILE
 	d.use_native_dialog=true
 	d.title="다른 이름으로 저장" if write else "맵 열기"
+	if purpose=="place": d.title="지상에 배치할 역 선택"
+	if purpose=="export": d.title="현재 역만 별도 파일로 저장"
 	d.add_filter("*.station","StationLab 맵")
 	add_child(d)
 	d.current_dir=current_path.get_base_dir() if current_path!="" else OS.get_system_dir(OS.SYSTEM_DIR_DOCUMENTS)
-	if write: d.current_file=plan.data.title.validate_filename()+".station"
+	if purpose!="document" and station_dir!="": d.current_dir=station_dir
+	if write:
+		var title=document().data.title
+		if purpose=="export": title=plan.by_id[selected].n if on_ground() else plan.data.title
+		d.current_file=title.validate_filename()+".station"
 	d.file_selected.connect(func(p):
 		dispose(d)
-		if write: save_map(p)
+		if purpose=="place": import_station(p)
+		elif purpose=="export": export_station(p)
+		elif write: save_map(p)
 		else: load_map(p))
 	d.canceled.connect(dispose.bind(d))
 	d.popup_centered_ratio(.65)
@@ -734,23 +947,36 @@ func apply_floor(create,values):
 	overlay.frame(-1)
 
 func issues():
-	if layout.warnings.is_empty():
-		message("연결 검사","계단·에스컬레이터·출구 %d곳의 양 끝에서 바닥을 찾았습니다.\n경로 중간의 장애물과 통과 폭은 플레이로 확인하세요."%layout.links.size())
+	var checked=L.new(City.flatten(plan),false,true) if on_ground() else layout
+	if checked.links.is_empty():
+		message("연결 검사","검사할 계단·에스컬레이터·출구가 없습니다.")
+		return
+	if checked.warnings.is_empty():
+		message("연결 검사","계단·에스컬레이터·출구 %d곳의 양 끝에서 바닥을 찾았습니다.\n경로 중간의 장애물과 통과 폭은 플레이로 확인하세요."%checked.links.size())
 		return
 	var d=popup("연결 검사 · 더블클릭으로 이동")
 	var list=ItemList.new()
 	d.add_child(list)
-	for issue in layout.warnings:
-		list.add_item(plan.by_id[issue[0]].n+"    "+issue[1])
+	for issue in checked.warnings:
+		var obj=checked.plan.by_id[issue[0]]
+		var prefix="#%d %s · "%[obj.city_id,obj.station_name] if on_ground() else ""
+		list.add_item(prefix+obj.n+"    "+issue[1])
 	list.item_activated.connect(func(i):
 		dispose(d)
-		select_object(layout.warnings[i][0],true))
+		var obj=checked.plan.by_id[checked.warnings[i][0]]
+		if on_ground():
+			open_scope(obj.city_id)
+			select_object(obj.source_id,true)
+		else: select_object(obj.id,true))
 	d.popup_centered(Vector2i(500,330))
 
 func begin_play(id:=-1,point=null):
 	if id<0: id=selected
-	var live=L.new(plan,true)
-	var pose=live.start_pose(id,point,-1 if mode in [0,1] else active)
+	var live=L.new(City.flatten(plan),true)
+	if on_ground() and plan.by_id.has(id) and plan.by_id[id].k=="station":
+		id=City.start_id(live.plan,id)
+		point=null
+	var pose=live.start_pose(id,point,-1 if on_ground() or mode in [0,1] else active)
 	var eye=pose.eye
 	if not eye.is_finite(): hint("먼저 대합실이나 통로 등 걸을 바닥을 배치하세요."); return
 	playing=true
@@ -781,7 +1007,7 @@ func begin_play(id:=-1,point=null):
 	viewport.disable_3d=false
 	viewport.render_target_update_mode=SubViewport.UPDATE_ALWAYS
 	model.build(live,true,0,active,false)
-	help_strip.text="플레이 테스트    |    WASD 이동    Shift 달리기    Space 점프    N 소리    Esc 편집기로"
+	help_strip.text="플레이 테스트    |    WASD / L 이동    마우스 / R 시점    Shift / RT 달리기    Space / A 점프    커서가 보이면 A / Start 재개    N 소리    Esc 편집기로"
 	help_strip.show()
 	overlay.grid_back.queue_redraw()
 	overlay.queue_redraw()
@@ -820,7 +1046,11 @@ func _process(dt):
 	if pointer.captured:
 		axis.x=int(Input.is_physical_key_pressed(KEY_D))-int(Input.is_physical_key_pressed(KEY_A))
 		axis.z=int(Input.is_physical_key_pressed(KEY_S))-int(Input.is_physical_key_pressed(KEY_W))
-	player.advance(layout,dt,axis,yaw,Input.is_key_pressed(KEY_SHIFT))
+		axis+=pointer.pad_move()
+		var look=pointer.pad_look(dt,move_set.values.sensitivity)
+		yaw-=look.x
+		pitch=clampf(pitch-look.y,-1.54,1.54)
+	player.advance(layout,dt,axis,yaw,Input.is_key_pressed(KEY_SHIFT) or pointer.pad_run)
 	player.height=minf(player.height,layout.jump_room(player.anchor))
 	runner.pose(player.pose(yaw,pitch),layout,dt)
 	camera.position=player.camera_position(yaw,false)
@@ -830,6 +1060,7 @@ func _process(dt):
 func _input(e):
 	if not initialized or dialog: return
 	if playing:
+		if pointer.read_pad(e): player.request_jump()
 		if e is InputEventMouseMotion and pointer.captured:
 			yaw-=e.relative.x*.0022*move_set.values.sensitivity*.01
 			pitch=clampf(pitch-e.relative.y*.0022*move_set.values.sensitivity*.01,-1.54,1.54)

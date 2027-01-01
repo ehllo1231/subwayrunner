@@ -1,5 +1,17 @@
 # 망포역 조사 기록
 
+## StationLab 역 샘플의 기준
+
+[샘플 생성 코드](editor/samples.gd)에서 규모는 역을 편집할 때 다루게 되는 층과 동선의 복잡도에 따라 나눴다. 출구 방향과 분기 형태는 공개 안내도와 주변 지도를 참고했다. 수치가 확인된 승강장 폭과 길이를 제외한 통로 길이, 층간 높이, 계단 경사, 개찰구·기둥·점포의 개수와 위치는 플레이와 편집을 위한 추정값이다.
+
+| 샘플 | 참고 자료 | 게임에 반영한 구조 |
+|---|---|---|
+| 소형 · 청계산입구역 | [신분당선 역 정보](https://www.shinbundang.co.kr/dxline/dxline6_1.jsp?st_cd=SB007) · [공식 안내도](https://www.shinbundang.co.kr/images/sub/guide/map_img04.jpg) | B3 상대식 승강장 일반부 폭 7.25m, B1 대합실과 청계산로 양쪽 1·2번 출구를 반영했다. 계단 중간에서 방향이 꺾인다. 승강장 길이는 게임에서 168m로 잡았다. |
+| 중형 · 망포역 | [기존 현장 조사](#직접-확인한-사항) · [출구 좌표](station/access.gd) · [철도도감 망포역](https://k-raildex.com/stations/stn-mangpo/) | 기존 StationLab 망포역의 B2 승강장, B1 대합실, 단차가 있는 4~7번 지하보도와 총 8개 출구를 유지한다. 실제 4개 선로 전체를 그리지 않고 원래 게임에서 걷던 승강장과 열차 범위를 쓴다. |
+| 대형 · 강남역 | [신분당선 역 정보](https://www.shinbundang.co.kr/dxline/dxline6_1.jsp?st_cd=SB004) · [공식 안내도](https://www.shinbundang.co.kr/images/sub/guide/map_img.jpg) | 신분당선을 기준으로 B4 상대식 승강장(폭 8.95m, 길이 172.5m), B3 대합실, B1 지하상가를 연결한다. 강남역사거리 쪽의 1·2·7~12번과 남쪽의 3~6번 출구를 유지한다. |
+
+강남역에서는 게임 규칙에 따라 B3의 2호선 환승 게이트를 통행 종료 지점으로 썼다. 그 뒤의 환승 통로와 2호선 승강장·열차는 생략했다. 실제 역의 통행 제한을 나타내지 않는다. 두 신분당선 샘플에서 열차 외형과 길이는 기존 게임의 정차 차량을 재사용한다. [세 역 예시 도시](maps/StationLab-City.station)의 지상 도로는 세 샘플의 배치와 회전을 시연하도록 만든 가상의 연결로다. 실제 역 사이의 거리와 방위는 재현하지 않았다.
+
 ## StationLab 편집 화면
 
 - 공간 탐색과 속성 편집을 분리하기 위해 왼쪽에 도구와 층 목록, 오른쪽에 속성과 검색 가능한 배치 목록을 배치했다. [Pathfinder Navigation View](https://www.thunderheadeng.com/docs/2026-1/pathfinder/user-interface/navigation-view/) · [TrenchBroom 사용자 설명서](https://trenchbroom.github.io/manual/latest/index.html)

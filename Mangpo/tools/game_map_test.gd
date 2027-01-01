@@ -37,6 +37,80 @@ func mouse_button(button):
 		event.position=root.get_visible_rect().get_center()
 		root.push_input(event,true)
 
+func pad_button(button:int,down:bool):
+	var e=InputEventJoypadButton.new()
+	e.button_index=button
+	e.pressed=down
+	root.push_input(e,true)
+
+func stick(axis:int,value:float):
+	var e=InputEventJoypadMotion.new()
+	e.axis=axis
+	e.axis_value=value
+	root.push_input(e,true)
+
+func check_pad():
+	var p=viewer.pointer
+	var eye=viewer.motion.anchor
+	var before=Vector2(viewer.yaw,viewer.pitch)
+	pad_button(JOY_BUTTON_B,true)
+	pad_button(JOY_BUTTON_B,false)
+	for i in 14: viewer._process(1./60.)
+	check(not viewer.motion.airborne and viewer.motion.height==0.,"B no longer jumps")
+	stick(JOY_AXIS_LEFT_X,.09)
+	check(p.pad_move()==Vector3.ZERO,"stick deadzone")
+	stick(JOY_AXIS_LEFT_X,0.)
+	stick(JOY_AXIS_LEFT_Y,-.6)
+	check(p.pad_move().z<-.4 and p.pad_move().z>-.6,"analog pace")
+	stick(JOY_AXIS_LEFT_Y,-1.)
+	stick(JOY_AXIS_RIGHT_X,.7)
+	stick(JOY_AXIS_RIGHT_Y,-.6)
+	pad_button(JOY_BUTTON_RIGHT_SHOULDER,true)
+	check(not p.pad_run,"RB does not sprint")
+	pad_button(JOY_BUTTON_RIGHT_SHOULDER,false)
+	stick(JOY_AXIS_TRIGGER_LEFT,1.)
+	stick(JOY_AXIS_TRIGGER_RIGHT,.49)
+	check(not p.pad_run,"LT and partial RT do not sprint")
+	stick(JOY_AXIS_TRIGGER_RIGHT,.5)
+	check(p.pad_run,"RT engages at half travel")
+	stick(JOY_AXIS_TRIGGER_RIGHT,.42)
+	check(p.pad_run,"RT stays engaged across light trigger jitter")
+	stick(JOY_AXIS_TRIGGER_RIGHT,.35)
+	check(not p.pad_run,"RT returns to walk at release threshold")
+	stick(JOY_AXIS_TRIGGER_RIGHT,1.)
+	pad_button(JOY_BUTTON_A,true)
+	pad_button(JOY_BUTTON_A,false)
+	for i in 14: viewer._process(1./60.)
+	check(viewer.motion.running_input and viewer.motion.anchor.distance_to(eye)>.1,"RT held and left stick drive player")
+	check(viewer.motion.airborne and viewer.motion.height>.1,"A initiates jump")
+	check(viewer.yaw<before.x and viewer.pitch>before.y,"right stick look")
+	stick(JOY_AXIS_TRIGGER_RIGHT,0.)
+	check(not p.pad_run,"RT release")
+	stick(JOY_AXIS_TRIGGER_RIGHT,1.)
+	key(KEY_F2)
+	stick(JOY_AXIS_TRIGGER_RIGHT,1.)
+	check(not p.pad_run and p.pad_move().is_zero_approx() and p.pad_right.is_zero_approx(),"map dialog clears and blocks pad")
+	key(KEY_ESCAPE)
+	stick(JOY_AXIS_LEFT_X,1.)
+	stick(JOY_AXIS_TRIGGER_RIGHT,1.)
+	Input.joy_connection_changed.emit(0,false)
+	check(p.pad_move().is_zero_approx() and not p.pad_run,"disconnect clears stick and RT")
+	viewer.propagate_notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	pad_button(JOY_BUTTON_A,true)
+	check(not p.captured,"pad cannot capture in background")
+	viewer.propagate_notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
+	pad_button(JOY_BUTTON_A,false)
+	pad_button(JOY_BUTTON_A,true)
+	check(p.captured,"A resumes in foreground")
+	var held=InputEventJoypadButton.new()
+	held.button_index=JOY_BUTTON_A
+	held.pressed=true
+	check(not p.read_pad(held),"holding resume A does not jump")
+	pad_button(JOY_BUTTON_A,false)
+	check(p.read_pad(held) and not p.read_pad(held),"next A press triggers exactly one jump")
+	pad_button(JOY_BUTTON_A,false)
+	viewer.goto_view(2)
+
 func check_focus():
 	var pointer=viewer.pointer
 	check(pointer.captured,"foreground game starts in mouse look")
@@ -64,6 +138,35 @@ func check_focus():
 	check(not pointer.captured,"Esc releases cursor during normal play")
 	mouse_button(MOUSE_BUTTON_LEFT)
 
+func check_city(path:String):
+	var City=preload("res://editor/city.gd")
+	var Samples=preload("res://editor/samples.gd")
+	var city=City.create()
+	var sample=Samples.make(0)
+	var first=City.place(city,City.placement(sample.data,Vector2(-175,120)))
+	var second=City.place(city,City.placement(sample.data,Vector2(240,-120)))
+	city.by_id[second].a=37.
+	check(city.store(path)=="" and viewer.maps.open_map(path),"F2 opens a saved city")
+	check(viewer.maps.nearby_station()==first,"start in first station")
+	key(KEY_PAGEDOWN)
+	check(viewer.maps.nearby_station()==second,"jump to next station")
+	var start=viewer.motion.anchor
+	key(KEY_1,true)
+	var exit=viewer.walker.links.filter(func(r): return r.o.k=="exit" and r.o.city_id==second and r.o.num==1)[0]
+	var goal=P.anchor(exit.o,1)+exit.d*1.5
+	check(viewer.motion.anchor.distance_to(viewer.walker.start_pose(exit.o.id).eye)<.01,"numbered exit belongs to current station")
+	for i in 750:
+		viewer.drive(1./60.,Vector3.FORWARD,false)
+		if Vector2(viewer.motion.anchor.x,viewer.motion.anchor.z).distance_to(goal)<.03: break
+	check(viewer.motion.anchor.distance_to(Vector3(goal.x,12.42,goal.y))<.05,"walk up 37 degree rotated city exit")
+	key(KEY_HOME)
+	check(viewer.motion.anchor.distance_to(start)<.01,"Home returns to same station")
+	key(KEY_PAGEUP)
+	check(viewer.maps.nearby_station()==first,"previous station")
+	key(KEY_R,true)
+	check(viewer.walker.plan.city_starts.size()==2,"reload retains both independently scoped copies")
+	viewer.maps.original()
+
 func run():
 	var sample=""
 	for arg in OS.get_cmdline_user_args():
@@ -77,7 +180,9 @@ func run():
 	viewer.goto_view(2)
 	var picker=viewer.maps
 	picker.remember_path=false
-	if DisplayServer.get_name()=="headless": check_focus()
+	if DisplayServer.get_name()=="headless":
+		check_focus()
+		check_pad()
 	var reference=viewer.walker
 	var filename="user://출구 연결 검사 %s.station"%Time.get_ticks_usec()
 	var plan=P.new()
@@ -160,6 +265,7 @@ func run():
 	if DisplayServer.get_name()=="headless": root.focus_exited.emit()
 	picker.original()
 	check(Engine.max_fps==prior,"leaving inactive edited map restores previous frame limit")
+	check_city(filename)
 	DirAccess.remove_absolute(filename)
 	if sample!="":
 		check(picker.open_map(sample) and picker.current_path==sample,"load requested map read-only")

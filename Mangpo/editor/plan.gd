@@ -14,10 +14,14 @@ const LINKS = ["stairs","escalator","exit"]
 const STREET = ["walk","road"]
 const SOLID = ["wall","pillar","gate"]
 const SCHEMA = "stationlab/1"
+const CITY = "stationlab/city/1"
+const GROUND_TYPES = ["road","walk","wall","pillar"]
 const MAX_ITEMS=5000
 const LEVELS = [{"name":"B2 승강장","y":0.0,"outside":false},{"name":"B1 대합실","y":5.4,"outside":false},{"name":"1F 지상","y":10.8,"outside":true}]
 var data: Dictionary
 var by_id: Dictionary
+# Derived only for a playable city, never part of the saved station schema.
+var city_starts={}
 var _next: int
 
 func _init(template:=true):
@@ -33,7 +37,7 @@ func index():
 		_next=maxi(_next,obj.id+1)
 
 func add(k:String,level:int,p:Vector2,a:=0.0,w:=-1.0,l:=-1.0,n:="",dy:=0.0,to:=-1):
-	var spec=TYPES[k]
+	var spec=["역",10.,10.,0.] if k=="station" else TYPES[k]
 	var obj={"k":k, "id":_next, "n":n if n!="" else spec[0]+" "+str(_next), "level":level,
 		"x":p.x, "z":p.y, "w":w if w>0 else spec[1], "l":l if l>0 else spec[2],
 		"a":fposmod(a,360.0), "h":spec[3], "dy":dy, "to":to, "dh":0.0}
@@ -49,6 +53,9 @@ static func center(o)->Vector2:
 	return Vector2(o.x,o.z)
 
 static func axis(o)->Vector2:
+	# Exact cardinal directions keep adjacent edges and saved exit docks coincident.
+	if fmod(o.a,90.)==0.:
+		return [Vector2.DOWN,Vector2.RIGHT,Vector2.UP,Vector2.LEFT][posmod(int(o.a/90.),4)]
 	return Vector2(sin(deg_to_rad(o.a)),cos(deg_to_rad(o.a)))
 
 static func right(o)->Vector2:
@@ -143,15 +150,29 @@ func _mangpo():
 	_patch("road",2,[16.,169.,50.,69.],"영통로 남측")
 
 static func validate(doc)->String:
-	if not doc is Dictionary or doc.get("format")!=SCHEMA: return "지원하지 않는 맵 형식입니다."
+	if not doc is Dictionary or doc.get("format") not in [SCHEMA,CITY]: return "지원하지 않는 맵 형식입니다."
+	var city=doc.format==CITY
 	if not doc.get("title") is String or not doc.get("levels") is Array or not doc.get("items") is Array: return "맵 정보가 없습니다."
 	if doc.levels.is_empty() or doc.levels.size()>64 or doc.items.size()>MAX_ITEMS: return "층 또는 시설 개수가 범위를 벗어났습니다."
 	for level in doc.levels:
 		if not level is Dictionary or not level.get("name") is String or not level.get("outside") is bool: return "층 정보 오류"
 		if not _number(level.get("y"),5000): return "층 높이 오류"
+	if city and (doc.levels.size()!=1 or not doc.levels[0].outside): return "도시의 지상 층이 올바르지 않습니다."
 	var ids={}
+	var count=0
 	for o in doc.items:
-		if not o is Dictionary or not o.get("n") is String or not o.get("k") is String or not TYPES.has(o.k): return "시설 종류 오류"
+		if not o is Dictionary or not o.get("n") is String or not o.get("k") is String: return "시설 종류 오류"
+		if city and o.k=="station":
+			if not o.get("station") is Dictionary or o.station.get("format")!=SCHEMA: return "역 파일만 배치할 수 있습니다."
+			var err=validate(o.station)
+			if err!="": return o.n+" · "+err
+			for key in ["pivot_x","pivot_z"]:
+				if not _number(o.get(key),1000000): return "역의 중심 좌표가 잘못되었습니다."
+			count+=o.station.items.size()
+		elif (city and o.k not in GROUND_TYPES) or not TYPES.has(o.k):
+			return "시설 종류 오류"
+		else: count+=1
+		if count>MAX_ITEMS: return "도시의 전체 시설은 최대 %d개입니다."%MAX_ITEMS
 		for key in ["id","level","to","x","z","w","l","a","h","dy","dh"]:
 			if not _number(o.get(key),1000000): return "시설 속성 오류 · "+key
 		for key in ["id","level","to"]:
@@ -159,7 +180,7 @@ static func validate(doc)->String:
 			o[key]=int(o[key])
 		if o.id<=0 or ids.has(o.id) or o.level<0 or o.level>=doc.levels.size(): return "중복 번호 또는 층 오류"
 		if o.k in LINKS and (o.to<0 or o.to>=doc.levels.size()): return "도착 층 오류"
-		if o.w<.02 or o.l<.02 or maxf(o.w,o.l)>3000 or o.h<0 or o.h>500: return "시설 크기 오류"
+		if o.w<.02 or o.l<.02 or (o.k!="station" and maxf(o.w,o.l)>3000) or o.h<0 or o.h>500: return "시설 크기 오류"
 		if not o.get("auto",false) is bool or not _number(o.get("owner",-1),1000000): return "접속 설정 오류"
 		if o.has("owner"): o.owner=int(o.owner)
 		if o.has("group"):
@@ -170,6 +191,7 @@ static func validate(doc)->String:
 			for v in o.dock:
 				if not _number(v,1000000): return "접속 위치 오류"
 		if not o.get("mixed",false) is bool or not _number(o.get("num",0),99999): return "출구 정보 오류"
+		if not o.get("transfer_end",false) is bool or (o.get("transfer_end",false) and o.k!="gate"): return "환승 게이트 정보 오류"
 		ids[o.id]=true
 	return ""
 

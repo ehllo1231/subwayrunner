@@ -2,7 +2,7 @@ extends CanvasLayer
 ## In-game map switcher. The original station stays loaded for an instant return.
 const P=preload("res://editor/plan.gd")
 const Layout=preload("res://editor/layout.gd")
-const Connections=preload("res://editor/connections.gd")
+const City=preload("res://editor/city.gd")
 const Model=preload("res://editor/model.gd")
 const S=preload("res://editor/style.gd")
 const RECENT="user://stationlab/recent.cfg"
@@ -123,6 +123,7 @@ func _make_menu():
 
 func notice(message:String,seconds:=4.):
 	toast.text=message
+	toast.position.y=220. if host.hud.visible else 18.
 	toast.reset_size()
 	toast.show()
 	timer.start(seconds)
@@ -205,10 +206,7 @@ func open_map(path:String)->bool:
 	if doc is String:
 		show_menu("맵을 열 수 없습니다. "+doc)
 		return false
-	var plan=P.new(false)
-	plan.data=doc
-	plan.index()
-	Connections.repair_docks(plan)
+	var plan=City.flatten(City.load_plan(doc))
 	var live=Layout.new(plan,true)
 	var start=live.start_pose()
 	if live.decks.is_empty() or not start.eye.is_finite():
@@ -237,8 +235,36 @@ func open_map(path:String)->bool:
 	menu.hide()
 	host.enter_edited_view(start)
 	host.pointer.set_captured(true)
-	notice("편집 맵    "+path.get_file()+"     Ctrl+R   다시 불러오기     F2   맵 선택")
+	if not plan.city_starts.is_empty():
+		notice("도시    "+path.get_file()+"     Page Up / Down   역 이동     Ctrl+R   다시 불러오기     F2   맵 선택")
+	else: notice("편집 맵    "+path.get_file()+"     Ctrl+R   다시 불러오기     F2   맵 선택")
 	return true
+
+func nearby_station()->int:
+	var live=host.walker
+	if live.plan.city_starts.is_empty(): return -1
+	var eye=host.motion.anchor
+	var point=Vector2(eye.x,eye.z)
+	# Prefer the surface underfoot over an adjacent station's closer centre.
+	for deck in live.cell(point)[0]:
+		if deck.o.has("city_id") and absf(deck.y+Layout.EYE-eye.y)<.3 and Layout.contains(deck,point):
+			return deck.o.city_id
+	var best=-1
+	var distance=INF
+	for id in live.plan.city_starts:
+		var dist=point.distance_squared_to(P.center(live.plan.city_starts[id]))
+		if dist<distance:
+			best=id
+			distance=dist
+	return best
+
+func visit_station(current:int,step:int):
+	var stations=host.walker.plan.city_starts
+	var ids=stations.keys()
+	var id=ids[posmod(ids.find(current)+step,ids.size())]
+	var start=stations[id]
+	host.enter_edited_view(host.walker.start_pose(start.id))
+	notice("#%d  %s     ·     Page Up / Down   역 이동"%[id,start.station_name])
 
 func original():
 	if not custom: return

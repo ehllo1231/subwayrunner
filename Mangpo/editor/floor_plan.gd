@@ -3,7 +3,8 @@ extends Control
 ## so they never rebuild this layer or create any 3D meshes.
 const P=preload("res://editor/plan.gd")
 const L=preload("res://editor/layout.gd")
-const ORDER=["road","walk","hall","platform","passage","train","stairs","escalator","exit","wall","gate","pillar"]
+const City=preload("res://editor/city.gd")
+const ORDER=["road","walk","station","hall","platform","passage","train","stairs","escalator","exit","wall","gate","pillar"]
 const COLORS={
 	"road":["c8bda9","8a7e6d"], "walk":["f0dfc0","a69069"],
 	"hall":["c4deed","547d96"], "platform":["a8cbe1","3e708e"], "passage":["d1e6f1","547d96"],
@@ -25,6 +26,9 @@ func prepare():
 	var layers={}
 	for k in ORDER: layers[k]=[]
 	for r in host.layout.parts.values():
+		if r.o.k=="station":
+			for o in City.surface(r.o):
+				layers[o.k].append(L.record(o,P.center(o),P.axis(o),o.w,o.l,0.,0.))
 		if host.model.allowed(r.o): layers[r.o.k].append(r)
 		elif below>=0 and r.o.level==below: reference.append(r)
 	for k in ORDER: parts.append_array(layers[k])
@@ -52,6 +56,10 @@ func _draw():
 		var bounds=_bounds(pts)
 		if not bounds.intersects(visible): continue
 		var o=r.o
+		if o.k=="station":
+			draw_colored_polygon(pts,Color("00757b",.08))
+			for i in 4: draw_dashed_line(pts[i],pts[(i+1)%4],Color("237b81"),1.5,6.,true,true)
+			continue
 		if o.k not in P.FLAT: occupied.append(bounds.grow(2.))
 		var colors=COLORS[o.k]
 		var edge=Color(colors[1])
@@ -71,6 +79,9 @@ func _draw():
 			for j in n+1:
 				var x=w*(float(j)/n-.5)
 				draw_line(Vector2(x,-l*.5),Vector2(x,l*.5),edge,clampf(w/n*.24,1.7,6.),true)
+			if o.get("transfer_end",false):
+				draw_line(Vector2(-w*.5,l*.24),Vector2(w*.5,l*.24),Color("b84527"),3.,true)
+				if view.host.labels_on: names.append([o.n+" · 통행 종료",center+Vector2(0,-l*.5-16.).rotated(rotation),0.,240.,22.,Color("933d23")])
 		elif o.k=="pillar" and minf(w,l)>10:
 			draw_line(Vector2(-w,-l)*.32,Vector2(w,l)*.32,Color("e6f0f4"),1.3,true)
 			draw_line(Vector2(w,-l)*.32,Vector2(-w,l)*.32,Color("e6f0f4"),1.3,true)
@@ -85,7 +96,7 @@ func _draw():
 				var x=(w*.5-minf(7.,w*.1))*side
 				draw_line(Vector2(x,-l*.5),Vector2(x,l*.5),Color("f1cc6d"),2.,true)
 		draw_set_transform(Vector2.ZERO)
-		if view.host.labels_on and minf(w,l)>=23. and o.k in P.FLAT and o.k!="road":
+		if view.host.labels_on and minf(w,l)>=23. and o.k in P.FLAT and o.k!="road" and not view.host.on_ground():
 			if o.k=="train": center+=Vector2(0,l/12.).rotated(rotation)
 			names.append([o.n,center,rotation+(PI*.5 if l>w else 0.),maxf(l,w),minf(l,w),Color.WHITE if o.k=="train" else edge.darkened(.18)])
 	if view.host.underlay:
@@ -137,7 +148,7 @@ func _flight(o,w:float,l:float,edge:Color,center:Vector2,angle:float):
 		for side in [-.38,.38]:
 			draw_line(Vector2(w*side,-l*.5),Vector2(w*side,l*.5),edge,1.6,true)
 	if l<10.: return
-	var label_visible=view.host.labels_on and w>32. and l>96.
+	var label_visible=view.host.labels_on and w>32. and l>96. and not view.host.on_ground()
 	var length=minf(l*.5-36. if label_visible else l*.31,40.)
 	var arrow=minf(length*.54,minf(7.,w*.37))
 	var tip=Vector2(0,length if up else -length)

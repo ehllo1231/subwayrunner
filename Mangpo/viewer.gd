@@ -289,9 +289,14 @@ func enter_edited_view(pose:Dictionary):
 
 func _edited_shortcut(event:InputEventKey)->bool:
 	var k=event.keycode
+	var station=maps.nearby_station()
+	if station>=0 and k in [KEY_PAGEUP,KEY_PAGEDOWN,KEY_HOME,KEY_1] and not event.ctrl_pressed:
+		maps.visit_station(station,1 if k==KEY_PAGEDOWN else (-1 if k==KEY_PAGEUP else 0))
+		return true
 	if event.ctrl_pressed and k>=KEY_1 and k<=KEY_8:
 		var number=k-KEY_0
 		for link in walker.links:
+			if station>=0 and link.o.get("city_id",-1)!=station: continue
 			if link.o.k=="exit" and link.o.get("num",0)==number:
 				enter_edited_view(walker.start_pose(link.o.id))
 				return true
@@ -302,6 +307,7 @@ func _edited_shortcut(event:InputEventKey)->bool:
 		return true
 	if k in [KEY_T,KEY_J]:
 		for deck in walker.decks:
+			if station>=0 and deck.o.get("city_id",-1)!=station: continue
 			if (k==KEY_T and deck.o.k=="train") or (k==KEY_J and deck.o.k=="walk"):
 				enter_edited_view(walker.start_pose(deck.o.id))
 				return true
@@ -495,6 +501,13 @@ func _exit_tree():
 		tuning.flush()
 
 func _input(event):
+	if event is InputEventJoypadMotion or event is InputEventJoypadButton:
+		if capturing or showcase!=null or maps.busy() or tuning.visible: return
+		var jump=pointer.read_pad(event)
+		if tour!=null and (jump or not pointer.pad_move().is_zero_approx() or not pointer.pad_look(.1,100).is_zero_approx()): _stop_tour()
+		if jump and not free: motion.request_jump()
+		get_viewport().set_input_as_handled()
+		return
 	if capturing or showcase!=null or not event is InputEventKey or not event.pressed: return
 	if not tuning.visible and maps.shortcut(event):
 		get_viewport().set_input_as_handled()
@@ -582,7 +595,9 @@ func _unhandled_input(event):
 			hud.visible=stats
 		KEY_PAGEUP: goto_view(posmod(current_view-1,VIEWS.size()))
 		KEY_PAGEDOWN: goto_view(posmod(current_view+1,VIEWS.size()))
-		KEY_H: hud.visible=not hud.visible
+		KEY_H:
+			hud.visible=not hud.visible
+			if hud.visible: maps.toast.hide()
 		KEY_F11: DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if DisplayServer.window_get_mode()==DisplayServer.WINDOW_MODE_FULLSCREEN else DisplayServer.WINDOW_MODE_FULLSCREEN)
 		KEY_P:
 			compare=not compare
@@ -638,13 +653,19 @@ func _process(delta):
 	var lr=float(Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT))-float(Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT))
 	var fb=float(Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN))-float(Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP))
 	var move=Vector3.ZERO if tuning.editing() else Vector3(lr,0,fb)
+	if pointer.captured and not tuning.visible:
+		move+=pointer.pad_move()
+		var look=pointer.pad_look(delta,controls.values.sensitivity)
+		yaw-=look.x
+		pitch=clampf(pitch-look.y,-1.54,1.54)
+		if free and not look.is_zero_approx(): cam.rotation=Vector3(pitch,yaw,0)
 	if free:
 		move=cam.basis*move
 		move.y+=float(Input.is_key_pressed(KEY_E))-float(Input.is_key_pressed(KEY_Q))
 		cam.position+=move.normalized()*minf(delta,.12)*5.
 		sync_mirror()
 	else:
-		drive(delta,move,Input.is_key_pressed(KEY_SHIFT))
+		drive(delta,move,Input.is_key_pressed(KEY_SHIFT) or pointer.pad_run)
 	refresh_hud()
 
 func refresh_hud():
@@ -656,5 +677,7 @@ func refresh_hud():
 			hud.text="StationLab   %s    /    %s\nF2   Maps      Ctrl+O   Open      Ctrl+R   Reload      Ctrl+0   Original\nHome   Start      Ctrl+1–8   Exits      T   Train      J   Street      Tab   Settings      F   Fly      H   Hide"%[maps.current_path.get_file(),mode]
 		else:
 			hud.text+="\nExposure   - / +     %.1f EV       0   Reset      F2   Maps      Ctrl+O   Open .station"%[trim_steps*.1]
+		if maps.custom and not walker.plan.city_starts.is_empty(): hud.text+="\nPage Up / Down   역 이동"
+		hud.text+="\n패드     왼쪽 스틱 이동     오른쪽 스틱 시점     A 점프     RT 달리기     커서가 보이면 A / Start 재개"
 		if stats: hud.text+="\n%d fps     %d draws     %d primitives     %s"%[Engine.get_frames_per_second(),Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME),str(cam.position)]
 

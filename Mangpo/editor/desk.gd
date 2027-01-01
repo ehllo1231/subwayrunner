@@ -5,6 +5,15 @@ const L=preload("res://editor/layout.gd")
 const Model=preload("res://editor/model.gd")
 const Drawing=preload("res://editor/canvas.gd")
 const Ops=preload("res://editor/selection_ops.gd")
+const City=preload("res://editor/city.gd")
+const Samples=preload("res://editor/samples.gd")
+var city
+var station_id=-1
+var station_picker:OptionButton
+var pending_station:Dictionary={}
+var tool_groups={}
+var city_tools
+var layer_title
 var plan=P.new()
 var clipboard:Dictionary={}
 var context_menu:PopupMenu
@@ -85,6 +94,15 @@ func change_floor(_idx:int): pass
 func choose_mode(_i:int): pass
 func set_tool(_id:String): pass
 func redraw(): pass
+
+func on_ground()->bool:
+	return city!=null and station_id<0
+
+func document():
+	return plan if city==null else city
+
+func is_station()->bool:
+	return selection.size()==1 and plan.by_id.has(selected) and plan.by_id[selected].k=="station"
 
 func row(parent,gap:=0):
 	var h=HBoxContainer.new()
@@ -205,7 +223,7 @@ func update_edit_menu(popup:PopupMenu):
 			"group": disabled=selection.size()<2 or state>0
 			"ungroup": disabled=state==0
 			"split": disabled=selection.size()!=1 or plan.by_id[selected].k!="passage"
-			"addfloor","editfloor": disabled=false
+			"addfloor","editfloor": disabled=on_ground()
 		popup.set_item_disabled(i,disabled)
 
 func show_context(point:Vector2,over_selection:bool):
@@ -244,7 +262,8 @@ func desk():
 	space(menu_top,13)
 	line(menu_top,true)
 	space(menu_top,5)
-	menu("파일",[["new","새 역","Ctrl+N"],["template","망포역 원본 열기"],["open","맵 열기…","Ctrl+O"],[],["save","저장","Ctrl+S"],["saveas","다른 이름으로 저장…","Ctrl+Shift+S"],["restore","자동 저장 복구"],[],["quit","종료"]])
+	menu("파일",[["new_city","새 도시"],["new","새 역","Ctrl+N"],["template","망포역 원본 열기"],["open","맵 열기…","Ctrl+O"],[],["place_station","지상에 역 배치…"],["export_station","현재 역만 내보내기…"],[],["save","저장","Ctrl+S"],["saveas","다른 이름으로 저장…","Ctrl+Shift+S"],["restore","자동 저장 복구"],[],["quit","종료"]])
+	menu("역 샘플",[["sample_small","소형역     "+Samples.DETAILS[0]],["sample_medium","중형역     "+Samples.DETAILS[1]],["sample_large","대형역     "+Samples.DETAILS[2]]])
 	var edit_menu=menu("편집",[["undo","실행 취소","Ctrl+Z"],["redo","다시 실행","Ctrl+Y"],[]]+EDIT_ACTIONS+[[],["split","통로 나누기","B"],["addfloor","층 추가"],["editfloor","층 설정"]])
 	edit_menu.about_to_popup.connect(update_edit_menu.bind(edit_menu))
 	context_menu=PopupMenu.new()
@@ -253,10 +272,21 @@ func desk():
 	menu("보기",[["home","전체 맞춤","Home"],["fit","선택 항목 보기","F"],["top","2D 평면도","T"],["iso","3D 입체 보기","I"],[],["explode","아래층 참조 / 층 분리","X"],["labels","출구 번호와 층 표기","L"],["grid","격자 전환","G"],["panel","패널 접기 / 펼치기","Tab"]])
 	menu("테스트",[["play","선택 위치에서 시작","F5"],["place_spawn","시작점 직접 지정","Shift+F5"],["issues","연결 검사"]])
 	menu("도움말",[["help","조작 안내","F1"],["about","이 에디터에 대해"]])
-	fill(space(menu_top))
-	docname=label(menu_top,"",14,S.NOTE)
+	space(menu_top,6)
+	line(menu_top,true)
+	space(menu_top,6)
+	button(menu_top,"city","전체 지상","layers","전체 지상 보기 · 단일 역에서는 이 역을 담은 도시 만들기")
+	station_picker=OptionButton.new()
+	menu_top.add_child(station_picker)
+	station_picker.focus_mode=FOCUS_NONE
+	station_picker.fit_to_longest_item=false
+	station_picker.clip_text=true
+	station_picker.tooltip_text="편집할 역을 선택하세요."
+	station_picker.item_selected.connect(func(i): command("station_"+str(station_picker.get_item_id(i))))
+	button(menu_top,"place_station","역 배치","plus","저장한 .station을 지상에 배치")
+	docname=fill(label(menu_top,"",14,S.NOTE))
 	docname.clip_text=true
-	docname.custom_minimum_size.x=215
+	docname.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 	docname.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
 	space(menu_top,12)
 	decorate(button(menu_top,"play","플레이","play","선택한 위치에서 테스트  F5"),false,true)
@@ -298,10 +328,19 @@ func desk():
 	left.add_child(fill(toolscroll,true))
 	toolscroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
 	var opts=col(fill(panel(toolscroll,S.PAPER,6,4)))
+	city_tools=col(opts,4)
+	var place=button(city_tools,"","역 파일 배치…","station","저장한 역을 선택하고 지상에 클릭")
+	place.pressed.connect(command.bind("place_station"))
+	decorate(place,false,true)
+	var guide=label(city_tools,"역을 더블클릭하면\n그 역의 층을 편집합니다.",13,S.NOTE)
+	guide.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	space(city_tools,0,5)
+	city_tools.hide()
 	for k in P.TYPES:
 		if k in ["platform","pillar","walk"]:
 			var text={"platform":"역 시설","pillar":"구조물","walk":"외부"}[k]
 			var group=row(opts,6)
+			tool_groups[k]=group
 			space(group,4)
 			label(group,text,12,S.NOTE,true)
 			group.custom_minimum_size.y=24
@@ -321,6 +360,7 @@ func desk():
 	location_box.add_child(mini)
 	line(location_box)
 	var title=heading(left,"층 관리","layers")
+	layer_title=title
 	button(title,"editfloor","","pencil","현재 층 설정")
 	button(title,"addfloor","","plus","층 추가")
 	var container=ScrollContainer.new()
@@ -423,7 +463,8 @@ func resize_desk():
 		var on=flat_view if k=="top" else not flat_view
 		b.icon=null if size.x<1180 else S.icon(k,S.BLUE if on else S.NOTE,18)
 		decorate(b,on)
-	docname.custom_minimum_size.x=130 if small else 245
+	docname.custom_minimum_size.x=92 if small else 194
+	station_picker.custom_minimum_size.x=140 if small else 194
 	for b in tools.values(): b.custom_minimum_size.y=27 if size.y<820 else 32
 	layers.get_parent().custom_minimum_size.y=clampf(plan.data.levels.size()*32+3,52,minf(162,size.y*.19))
 	if initialized: redraw.call_deferred()
@@ -436,6 +477,24 @@ func clear_group(node):
 func refresh_levels():
 	clear_group(layers)
 	clear_group(floor_tabs)
+	station_picker.clear()
+	station_picker.visible=city!=null
+	if city!=null:
+		station_picker.add_item("역 선택",0)
+		station_picker.set_item_disabled(0,true)
+		for item in city.data.items:
+			if item.k!="station": continue
+			station_picker.add_item("%s   ·   #%d"%[item.n,item.id],item.id)
+			if station_id==item.id: station_picker.select(station_picker.item_count-1)
+		station_picker.disabled=station_picker.item_count<=1
+		if on_ground():
+			station_picker.select(0)
+			station_picker.set_item_text(0,"역 선택  (%d)"%(station_picker.item_count-1))
+	for b in [actions.addfloor,actions.editfloor]: b.visible=not on_ground()
+	layer_title.get_child(1).text="지상 지도" if on_ground() else "층 관리"
+	city_tools.visible=on_ground()
+	tool_groups.platform.visible=not on_ground()
+	for k in tools: tools[k].visible=not on_ground() or k in P.GROUND_TYPES
 	var indices=range(plan.data.levels.size())
 	indices.sort_custom(func(a,b):return plan.data.levels[a].y>plan.data.levels[b].y)
 	if indices.size()>3:
@@ -468,8 +527,9 @@ func refresh_list():
 	catalog.clear()
 	var q=find.text.strip_edges().to_lower()
 	for o in plan.data.items:
-		var typ=P.TYPES[o.k][0]
+		var typ="역" if o.k=="station" else P.TYPES[o.k][0]
 		var lv=plan.data.levels[o.level].name.get_slice(" ",0)
+		if o.k=="station": lv="#"+str(o.id)
 		if not q.is_empty() and not (q in (o.n+" "+typ+" "+lv).to_lower()): continue
 		var i=catalog.add_item(lv+"   "+o.n,S.icon(o.k,Color("98652c" if plan.outside(o) else "426986"),16))
 		catalog.set_item_metadata(i,o.id)
@@ -541,7 +601,7 @@ func refresh_props():
 			counts[kind]=counts.get(kind,0)+1
 		for kind in counts:
 			var h=row(inspector)
-			label(h,P.TYPES[kind][0],13,S.NOTE)
+			label(h,"역" if kind=="station" else P.TYPES[kind][0],13,S.NOTE)
 			fill(space(h))
 			label(h,"%d개"%counts[kind],14)
 		line(inspector)
@@ -549,10 +609,26 @@ func refresh_props():
 		note("우클릭으로 복사·붙여넣기와 그룹 메뉴를 엽니다. 크기 조절은 한 개씩 가능합니다.")
 		return
 	if o==null:
+		if tool=="station" and not pending_station.is_empty():
+			icon.texture=S.icon("station",S.BLUE,21)
+			label(heading_row,"역 배치",16,S.INK,true)
+			line(inspector)
+			note(pending_station.n,S.BLUE)
+			note("지상에서 놓을 위치를 클릭하세요. R로 90°씩 회전하고 Esc로 취소할 수 있습니다.")
+			return
 		icon.texture=S.icon(tool if tool in P.TYPES else "cube",S.BLUE,21)
 		label(heading_row,P.TYPES[tool][0]+" 배치" if tool in P.TYPES else "맵 정보",16,S.INK,true)
 		line(inspector)
 		text_field(inspector,"맵 이름","title",plan.data.title)
+		if on_ground():
+			note("배치한 역  %d개    ·    전체 시설  %d개"%[station_picker.item_count-1,City.item_count(plan.data.items)])
+			line(inspector)
+			note("역 배치로 저장한 역을 불러오거나 역 샘플에서 고르세요. 지상에서 원하는 위치를 클릭하면 역 전체가 놓입니다.")
+			note("드래그로 이동 · R로 회전\n더블클릭으로 역 내부 편집\nCtrl+S로 도시 전체 저장",S.BLUE)
+			return
+		if city!=null:
+			note("도시 안의 역입니다. Ctrl+S는 도시 전체를 저장합니다.",S.BLUE)
+			button(inspector,"","이 역만 내보내기…","save","",false).pressed.connect(command.bind("export_station"))
 		var lev=plan.data.levels[active]
 		floor_picker("작업 층","active",active)
 		text_field(inspector,"단차","offset",working_dy,"m")
@@ -571,12 +647,30 @@ func refresh_props():
 				fill(space(h))
 				label(h,pair[1],13)
 		return
+	if o.k=="station":
+		icon.texture=S.icon("station",S.BLUE,21)
+		label(heading_row,"역 배치   ·   #"+str(o.id),16,S.INK,true)
+		line(inspector)
+		text_field(inspector,"역 이름","n",o.n)
+		for spec in [["a","방향","°"],["x","중심 X","m"],["z","중심 Z","m"]]:
+			text_field(inspector,spec[1],spec[0],o[spec[0]],spec[2])
+		var quick=row(inspector,4)
+		fill(button(quick,"","역 편집","pencil","더블클릭",false)).pressed.connect(command.bind("station_"+str(o.id)))
+		fill(button(quick,"","90° 회전","rotate","R",false)).pressed.connect(command.bind("rotate"))
+		button(inspector,"","이 역만 내보내기…","save","",false).pressed.connect(command.bind("export_station"))
+		note("층 %d개 · 시설 %d개\n이동과 회전은 모든 층에 적용됩니다."%[o.station.levels.size(),o.station.items.size()])
+		return
 	icon.texture=S.icon(o.k,S.BLUE,21)
 	label(heading_row,P.TYPES[o.k][0],16,S.INK,true)
 	fill(space(heading_row))
 	label(heading_row,"#%03d"%o.id,12,S.NOTE)
 	line(inspector)
 	text_field(inspector,"이름","n",o.n)
+	if o.k=="gate":
+		var closed=o.get("transfer_end",false)
+		var toggle=button(inspector,"","환승 게이트 · 통행 종료" if closed else "일반 개찰구 · 통행 가능","gate","클릭하면 일반 개찰구와 막힌 환승 게이트를 전환합니다.")
+		decorate(toggle,closed)
+		toggle.pressed.connect(command.bind("transfer_end"))
 	floor_picker("출발 층" if o.k in P.LINKS else "소속 층","level",o.level)
 	if o.k in P.LINKS:
 		floor_picker("도착 층","to",o.to)
@@ -613,12 +707,15 @@ func note(text:String,color:=S.NOTE):
 
 func refresh_buttons():
 	for k in tools: decorate(tools[k],k==tool)
+	decorate(actions.city,on_ground())
+	decorate(actions.place_station,tool=="station")
+	actions.city.tooltip_text="전체 지상으로 돌아가기" if city!=null else "현재 역을 담은 새 도시 만들기"
 	floor_tabs.visible=flat_view
 	for i in 4:
-		views[i].visible=not flat_view
+		views[i].visible=not flat_view and (not on_ground() or i==2)
 		decorate(views[i],i==mode)
-	actions.explode.visible=not flat_view
-	actions.underlay.visible=flat_view
+	actions.explode.visible=not flat_view and not on_ground()
+	actions.underlay.visible=flat_view and not on_ground()
 	actions.underlay.disabled=overlay.floor_plan.below<0
 	for k in DRAG_MODES: decorate(actions[k],tool=="" and k==drag_mode)
 	for k in EDIT_MODES: decorate(actions[k],tool=="" and k==edit_mode)
@@ -627,8 +724,12 @@ func refresh_buttons():
 	for k in ["delete","duplicate"]: actions[k].disabled=selection.is_empty()
 	for k in ["fit","fit2"]: actions[k].disabled=selection.is_empty()
 	actions.explode.disabled=mode>=2
-	docname.text=("*  " if changed else "")+plan.data.title
+	docname.text=("*  " if changed else "")+document().data.title
+	docname.tooltip_text=docname.text+"\n"+current_path
+	actions.save.tooltip_text="도시 전체 저장  Ctrl+S" if city!=null else "역 저장  Ctrl+S"
+	actions.resize.disabled=is_station()
 	get_window().title=docname.text+"   —   StationLab  |  역 설계 에디터"
 	var errors=layout.warnings.size()
 	issue_btn.text="연결 확인 %d건"%errors if errors else "연결 검사"
+	if on_ground(): issue_btn.text="도시 연결 검사"
 	issue_btn.icon=S.icon("warning" if errors else "check",Color("aa6017") if errors else S.BLUE,17)
